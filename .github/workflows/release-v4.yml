@@ -65,24 +65,8 @@ steps:
       else
         cp "icon.ico" "AppDir/AutoTEC_Plus_v4.png"
       fi
-      cat > AppDir/AutoTEC_Plus_v4.desktop <<'DESKTOP_EOF'
-[Desktop Entry]
-Type=Application
-Name=AutoTEC Plus v4.0
-Exec=AppRun
-Icon=AutoTEC_Plus_v4
-Categories=System;
-Terminal=true
-DESKTOP_EOF
-      cat > AppDir/AppRun <<'RUN_EOF'
-#!/usr/bin/env bash
-HERE="$(dirname "$(readlink -f "${0}")")"
-if [ -z "$APPIMAGE_EXTRACT_AND_RUN" ]; then
-export APPIMAGE_EXTRACT_AND_RUN=1
-exec "${APPIMAGE:-${HERE}/AppRun}" "$@"
-fi
-exec "${HERE}/usr/bin/AutoTEC_Plus_v4" "$@"
-RUN_EOF
+      printf '[Desktop Entry]\nType=Application\nName=AutoTEC Plus v4.0\nExec=AppRun\nIcon=AutoTEC_Plus_v4\nCategories=System;\nTerminal=true\n' > AppDir/AutoTEC_Plus_v4.desktop
+      printf '#!/usr/bin/env bash\nHERE="$(dirname "$(readlink -f "${0}")")"\nif [ -z "$APPIMAGE_EXTRACT_AND_RUN" ]; then\n  export APPIMAGE_EXTRACT_AND_RUN=1\n  exec "${APPIMAGE:-${HERE}/AppRun}" "$@"\nfi\nexec "${HERE}/usr/bin/AutoTEC_Plus_v4" "$@"\n' > AppDir/AppRun
       chmod -R a+rX AppDir
       chmod 0755 AppDir/AppRun AppDir/usr/bin/AutoTEC_Plus_v4
       wget -q -O appimagetool-x86_64.AppImage "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
