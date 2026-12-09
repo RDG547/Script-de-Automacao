@@ -75,7 +75,7 @@ jobs:
           chmod +x AutoTEC_Plus_v4-x86_64.AppImage
 
       - name: Salvar artefato Linux AppImage
-        uses: actions/upload-artifact@v8
+        uses: actions/upload-artifact@v4
         with:
           name: AutoTEC_Plus_v4-Linux-AppImage
           path: AutoTEC_Plus_v4-x86_64.AppImage
