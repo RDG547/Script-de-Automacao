@@ -1,0 +1,12 @@
+venv/
+venv-build/
+build/
+dist/
+AppDir/
+squashfs-root/
+*.AppImage
+*.spec
+__pycache__/
+*.pyc
+*.log
+appimagetool-x86_64.AppImage

@@ -1,0 +1,87 @@
+{
+    "app_config": {
+        "title": "AutoTEC Plus v4.0 - Automação Multiplataforma",
+        "version": "4.0.0",
+        "author": "AutoTEC Plus Team",
+        "description": "Interface desktop nativa para automação Windows e Linux",
+        "app_type": "desktop_native",
+        "theme": "dark",
+        "window": {
+            "width": 1200,
+            "height": 800,
+            "min_width": 800,
+            "min_height": 600,
+            "resizable": true
+        },
+        "colors": {
+            "primary": "#00d2ff",
+            "secondary": "#4ecdc4",
+            "success": "#00d2ff",
+            "warning": "#ffa726",
+            "error": "#ff6b6b",
+            "info": "#74b9ff",
+            "background": "#1a1a2e",
+            "surface": "#2d3436"
+        },
+        "logging": {
+            "level": "INFO",
+            "max_log_entries": 100,
+            "auto_save": true,
+            "log_file": "logs/interface_flet.log"
+        },
+        "features": {
+            "auto_check_admin": true,
+            "show_system_info": true,
+            "enable_animations": true,
+            "auto_refresh_status": false,
+            "confirm_dangerous_actions": true
+        }
+    },
+    "software_categories": {
+        "Navegadores": [
+            "Google Chrome",
+            "Firefox"
+        ],
+        "Multimídia": [
+            "VLC Media Player"
+        ],
+        "Produtividade": [
+            "Adobe Reader",
+            "WinRAR"
+        ],
+        "Desenvolvimento": [],
+        "Jogos": [],
+        "Utilitários": []
+    },
+    "performance_presets": {
+        "Máximo Desempenho": {
+            "disable_visual_effects": true,
+            "disable_startup_programs": true,
+            "clean_temp_files": true,
+            "optimize_services": true
+        },
+        "Equilibrado": {
+            "disable_visual_effects": false,
+            "disable_startup_programs": true,
+            "clean_temp_files": true,
+            "optimize_services": false
+        },
+        "Conservador": {
+            "disable_visual_effects": false,
+            "disable_startup_programs": false,
+            "clean_temp_files": true,
+            "optimize_services": false
+        }
+    },
+    "activation_servers": {
+        "windows": [
+            "kms8.msguides.com",
+            "kms.digiboy.ir",
+            "kms.lotro.cc"
+        ],
+        "office": [
+            "kms8.msguides.com",
+            "kms.digiboy.ir"
+        ]
+    }
+}
