@@ -4,10 +4,78 @@ import subprocess
 import os
 import platform
 import re
+import sys
+import tempfile
 import time
-from typing import Dict, List, Tuple
+import traceback
+from datetime import datetime
+from typing import Dict, List, Optional, Tuple
 
 IS_WINDOWS = platform.system() == "Windows"
+IS_FROZEN = getattr(sys, "frozen", False)
+
+NOME_LOG_ERROS = "autotec_erro.log"
+
+
+def obter_pasta_logs() -> str:
+    """
+    Retorna uma pasta onde dá para gravar logs.
+
+    No .exe, a pasta do programa fica dentro de um diretório temporário
+    (_MEIxxxx) apagado ao fechar, e a pasta de trabalho pode ser protegida
+    (ex.: C:\\Windows\\System32 ao abrir como administrador). Por isso tenta,
+    em ordem: a pasta do .exe (ou do script) e uma pasta na área temporária.
+    """
+    if IS_FROZEN:
+        pasta_programa = os.path.dirname(os.path.abspath(sys.executable))
+    else:
+        pasta_programa = os.path.dirname(os.path.abspath(__file__))
+
+    candidatos = [pasta_programa, os.path.join(tempfile.gettempdir(), "AutoTEC_Plus")]
+    for pasta in candidatos:
+        try:
+            os.makedirs(pasta, exist_ok=True)
+            teste = os.path.join(pasta, ".autotec_teste_escrita")
+            with open(teste, "w", encoding="utf-8") as f:
+                f.write("ok")
+            os.remove(teste)
+            return pasta
+        except OSError:
+            continue
+    return tempfile.gettempdir()
+
+
+def registrar_erro_em_arquivo(exc: BaseException, contexto: str = "") -> Optional[str]:
+    """
+    Grava o traceback completo de um erro em autotec_erro.log.
+
+    Retorna o caminho do arquivo, ou None se não foi possível gravar.
+    """
+    texto = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    caminho = os.path.join(obter_pasta_logs(), NOME_LOG_ERROS)
+    try:
+        with open(caminho, "a", encoding="utf-8") as f:
+            f.write(f"\n===== {datetime.now():%d/%m/%Y %H:%M:%S} {contexto} =====\n")
+            f.write(f"Sistema: {platform.platform()} | Python {platform.python_version()} | exe={IS_FROZEN}\n")
+            f.write(texto)
+        return caminho
+    except OSError:
+        return None
+
+
+def pausar_console(mensagem: str = "\nPressione Enter para fechar...") -> None:
+    """
+    Segura a janela do console aberta para o usuário conseguir ler a mensagem.
+
+    Sem isso, ao dar duplo clique no .exe, qualquer erro fecha a janela na hora
+    e parece que o programa "crashou" sem motivo.
+    """
+    try:
+        if sys.stdin is not None and sys.stdin.isatty():
+            input(mensagem)
+    except Exception:
+        pass
+
 
 def limpar_tela():
     """Limpa a tela do terminal para evitar sobreposição de texto."""

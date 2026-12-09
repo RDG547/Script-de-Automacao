@@ -66,27 +66,14 @@ else:
 # Inicializar colorama
 colorama.init(autoreset=True)
 
-# Configurar pyautogui para segurança e performance (apenas no Windows)
-pyautogui = None
-if IS_WINDOWS:
-    try:
-        import pyautogui as _pyautogui
-        pyautogui = _pyautogui
-        pyautogui.FAILSAFE = True
-        pyautogui.PAUSE = 0.05  # Reduzir para movimento mais fluido
-        pyautogui.MINIMUM_DURATION = 0.05
-        pyautogui.MINIMUM_SLEEP = 0.02
-
-        # Testar se o pyautogui está funcionando
-        pos_teste = pyautogui.position()
-        logging.info(f"PyAutoGUI configurado com sucesso. Posição atual do mouse: {pos_teste}")
-    except ImportError:
-        logging.warning("PyAutoGUI não está disponível")
-    except Exception as e:
-        logging.warning(f"Problema na configuração do PyAutoGUI: {e}")
-
 # Importar funções utilitárias do utils.py
-from utils import executar_comando_powershell, verificar_e_iniciar_servico
+from utils import (
+    executar_comando_powershell,
+    obter_pasta_logs,
+    pausar_console,
+    registrar_erro_em_arquivo,
+    verificar_e_iniciar_servico,
+)
 
 # Função para verificar instalação do Office (movida do interface.py)
 def verificar_office_instalado():
@@ -208,35 +195,75 @@ def verificar_admin():
 class ColoredConsoleHandler(logging.StreamHandler):
     """Manipulador de console que adiciona cores às mensagens de log."""
     def emit(self, record):
-        msg = self.format(record)
-        if record.levelno >= logging.ERROR:
-            print(f"{Fore.RED}{msg}{Style.RESET_ALL}")
-        elif record.levelno >= logging.WARNING:
-            print(f"{Fore.YELLOW}{msg}{Style.RESET_ALL}")
-        elif record.levelno >= logging.INFO:
-            print(f"{Fore.GREEN}{msg}{Style.RESET_ALL}")
-        else:
-            print(f"{Fore.CYAN}{msg}{Style.RESET_ALL}")
+        # Um erro ao escrever um log (console sem suporte a algum caractere,
+        # janela fechada...) não pode derrubar o programa inteiro.
+        try:
+            msg = self.format(record)
+            if record.levelno >= logging.ERROR:
+                print(f"{Fore.RED}{msg}{Style.RESET_ALL}")
+            elif record.levelno >= logging.WARNING:
+                print(f"{Fore.YELLOW}{msg}{Style.RESET_ALL}")
+            elif record.levelno >= logging.INFO:
+                print(f"{Fore.GREEN}{msg}{Style.RESET_ALL}")
+            else:
+                print(f"{Fore.CYAN}{msg}{Style.RESET_ALL}")
+        except Exception:
+            self.handleError(record)
 
 def configurar_logging():
     """Configura o sistema de logging com suporte a cores."""
     logger = logging.getLogger()
     if not logger.handlers:
         logger.setLevel(logging.INFO)
-        file_handler = logging.FileHandler('meu_script.log', mode='w')
-        file_handler.setLevel(logging.DEBUG)  # Logs detalhados no arquivo
+        formatter = logging.Formatter('%(asctime)s - %(message)s')
+
+        # O arquivo de log vai para uma pasta gravável (ao lado do .exe ou na
+        # pasta temporária) e em UTF-8: no Windows o padrão é cp1252, que não
+        # aceita ✓, ⚠, emojis etc. e enchia o console de "--- Logging error ---".
+        try:
+            caminho_log = os.path.join(obter_pasta_logs(), 'meu_script.log')
+            file_handler = logging.FileHandler(caminho_log, mode='w', encoding='utf-8')
+            file_handler.setLevel(logging.DEBUG)  # Logs detalhados no arquivo
+            file_handler.setFormatter(formatter)
+            logger.addHandler(file_handler)
+        except OSError as e:
+            print(f"{Fore.YELLOW}⚠ Não foi possível criar o arquivo de log ({e}). Seguindo sem ele.{Style.RESET_ALL}")
+
         console_handler = ColoredConsoleHandler()  # Handler customizado com cores
         console_handler.setLevel(logging.INFO)  # Logs simplificados no terminal
-
-        formatter = logging.Formatter('%(asctime)s - %(message)s')
-        file_handler.setFormatter(formatter)
         console_handler.setFormatter(formatter)
-
-        logger.addHandler(file_handler)
         logger.addHandler(console_handler)
+
+        # Mensagens internas das bibliotecas só a partir de aviso, para não
+        # poluir o console (FLET_LOG_LEVEL continua funcionando para depurar).
+        if not os.getenv("FLET_LOG_LEVEL"):
+            for nome in ("flet", "flet_desktop", "comtypes"):
+                logging.getLogger(nome).setLevel(logging.WARNING)
     return logger
 
 logger = configurar_logging()
+
+# Configurar pyautogui para segurança e performance (apenas no Windows).
+# Fica depois do configurar_logging(): um logging.info() antes dele ativava o
+# basicConfig padrão e o log colorido + arquivo nunca era montado no Windows.
+pyautogui = None
+if IS_WINDOWS:
+    try:
+        import pyautogui as _pyautogui
+        pyautogui = _pyautogui
+        pyautogui.FAILSAFE = True
+        pyautogui.PAUSE = 0.05  # Reduzir para movimento mais fluido
+        pyautogui.MINIMUM_DURATION = 0.05
+        pyautogui.MINIMUM_SLEEP = 0.02
+
+        # Testar se o pyautogui está funcionando
+        pos_teste = pyautogui.position()
+        logging.info(f"PyAutoGUI configurado com sucesso. Posição atual do mouse: {pos_teste}")
+    except ImportError:
+        logging.warning("PyAutoGUI não está disponível")
+    except Exception as e:
+        logging.warning(f"Problema na configuração do PyAutoGUI: {e}")
+
 
 # Constantes
 GERENCIADOR_DE_PACOTES_CHOCOLATEY = "choco"
@@ -3367,44 +3394,61 @@ def main():
     """
     Ponto de entrada principal para o script.
     """
-    try:
-        # Verificar se stdin está disponível (executável vs script)
-        if not sys.stdin or not sys.stdin.isatty():
-            if hasattr(sys, 'frozen') and IS_WINDOWS:  # Executável PyInstaller no Windows
-                os.system('title Automacao Windows - Sistema de Performance')
+    # Verificar se stdin está disponível (executável vs script)
+    if not sys.stdin or not sys.stdin.isatty():
+        if hasattr(sys, 'frozen') and IS_WINDOWS:  # Executável PyInstaller no Windows
+            os.system('title Automacao Windows - Sistema de Performance')
 
-        # Verificar se já é admin (elevação automática apenas no Windows)
-        if IS_WINDOWS and not verificar_admin():
-            print(f"{Fore.YELLOW}Solicitando privilégios de administrador...{Style.RESET_ALL}")
+    # Verificar se já é admin (elevação automática apenas no Windows)
+    if IS_WINDOWS and not verificar_admin():
+        print(f"{Fore.YELLOW}Solicitando privilégios de administrador...{Style.RESET_ALL}")
+        try:
             elevate()  # Eleva permissões para executar como administrador
-            sys.exit(0)  # Fecha o processo original não-elevado
+        except Exception as e:
+            logging.error(f"Não foi possível obter privilégios de administrador: {e}")
+            pausar_console()
+        sys.exit(0)  # Fecha o processo original não-elevado
 
-        menu_interativo()
+    # Antes, um erro dentro do menu mostrava "Retornando ao menu em 3 segundos..."
+    # mas o programa terminava e a janela do .exe fechava. Agora volta mesmo
+    # ao menu; só desiste se o erro se repetir logo em seguida várias vezes.
+    erros_seguidos = 0
+    while True:
+        inicio = time.monotonic()
+        try:
+            menu_interativo()
+            break  # Saiu pela opção "Sair"
 
-    except KeyboardInterrupt:
-        print(f"\n{Fore.YELLOW}Programa encerrado pelo usuário.{Style.RESET_ALL}")
-        sys.exit(0)
+        except KeyboardInterrupt:
+            print(f"\n{Fore.YELLOW}Programa encerrado pelo usuário.{Style.RESET_ALL}")
+            break
 
-    except (RuntimeError, OSError) as e:
-        if "lost sys.stdin" in str(e):
-            # Erro específico de stdin - tentar reabrir console
-            try:
-                os.system('cls' if IS_WINDOWS else 'clear')
-                print("Reiniciando interface...")
-                menu_interativo()
-            except Exception:
-                print("Erro crítico de interface. Execute o script em um terminal.")
-                if IS_WINDOWS:
-                    os.system('pause')
-        else:
-            logging.error(f"Erro de sistema: {e}")
-            print(f"\n{Fore.RED}✗ Erro de sistema: {e}{Style.RESET_ALL}")
-            print(f"{Fore.YELLOW}Retornando ao menu em 3 segundos...{Style.RESET_ALL}")
-            time.sleep(3)
+        except (EOFError, RuntimeError) as e:
+            if isinstance(e, RuntimeError) and "lost sys.stdin" not in str(e):
+                erro = e
+            else:
+                # Sem entrada de teclado (console fechado/redirecionado): não dá
+                # para continuar o menu, e repetir só geraria um loop de erros.
+                print(f"\n{Fore.RED}✗ Entrada do teclado indisponível. Execute o programa em um terminal/CMD.{Style.RESET_ALL}")
+                registrar_erro_em_arquivo(e, "menu sem stdin")
+                break
 
-    except Exception as e:
-        logging.error(f"Erro inesperado: {e}")
-        print(f"\n{Fore.RED}✗ Erro inesperado: {e}{Style.RESET_ALL}")
+        except Exception as e:
+            erro = e
+
+        # Erro inesperado dentro do menu
+        caminho_log = registrar_erro_em_arquivo(erro, "menu terminal")
+        logging.error(f"Erro inesperado: {erro}")
+        print(f"\n{Fore.RED}✗ Erro inesperado: {erro}{Style.RESET_ALL}")
+        if caminho_log:
+            print(f"{Fore.YELLOW}Detalhes salvos em: {caminho_log}{Style.RESET_ALL}")
+
+        erros_seguidos = erros_seguidos + 1 if time.monotonic() - inicio < 10 else 1
+        if erros_seguidos >= 3:
+            print(f"{Fore.RED}✗ O erro se repetiu várias vezes seguidas. Encerrando.{Style.RESET_ALL}")
+            pausar_console()
+            break
+
         print(f"{Fore.YELLOW}Retornando ao menu em 3 segundos...{Style.RESET_ALL}")
         time.sleep(3)
 

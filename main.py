@@ -2,10 +2,15 @@ import ctypes
 import os
 import platform
 import shutil
+import signal
 import subprocess
 import sys
+import traceback
+
+from utils import pausar_console, registrar_erro_em_arquivo
 
 IS_WINDOWS = platform.system() == "Windows"
+IS_FROZEN = getattr(sys, "frozen", False)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -29,19 +34,28 @@ def solicitar_admin():
 
     script_path = os.path.abspath(__file__)
 
+    # No .exe (PyInstaller), sys.executable já é o próprio programa: não se
+    # passa o caminho do main.py, que só existe na pasta temporária _MEIxxxx.
+    if IS_FROZEN:
+        args_relancar = sys.argv[1:]
+    else:
+        args_relancar = [script_path] + sys.argv[1:]
+
     if IS_WINDOWS:
-        params = " ".join([f'"{script_path}"'] + [f'"{arg}"' for arg in sys.argv[1:]])
+        params = subprocess.list2cmdline(args_relancar)
+        pasta_trabalho = os.path.dirname(os.path.abspath(sys.executable)) if IS_FROZEN else BASE_DIR
         ret = ctypes.windll.shell32.ShellExecuteW(
-            None, "runas", sys.executable, params, BASE_DIR, 1
+            None, "runas", sys.executable, params, pasta_trabalho, 1
         )
         if ret <= 32:
             print("Permissão de administrador negada ou cancelada.")
+            pausar_console()
         sys.exit(0)
     else:
         # No Linux, preserva o Python do venv e as variáveis gráficas (DISPLAY / XAUTHORITY)
         display = os.environ.get("DISPLAY", ":0")
         xauth = os.environ.get("XAUTHORITY", os.path.expanduser("~/.Xauthority"))
-        args = [sys.executable, script_path] + sys.argv[1:]
+        args = [sys.executable] + args_relancar
 
         if shutil.which("pkexec"):
             cmd = [
@@ -66,9 +80,10 @@ def abrir_modal_selecao() -> str:
         return "terminal"
 
     Icons = getattr(ft, "Icons", getattr(ft, "icons", None))
-    escolha = {"modo": None}
+    escolha = {"modo": None, "janela_abriu": False}
 
     def launcher_page(page: ft.Page):
+        escolha["janela_abriu"] = True
         page.title = "AutoTEC Plus v4.0 - Modo de Inicialização"
         page.theme_mode = ft.ThemeMode.DARK
         page.bgcolor = "#121324"
@@ -93,8 +108,24 @@ def abrir_modal_selecao() -> str:
             page.controls.clear()
             if hasattr(page, "window") and page.window is not None:
                 page.window.resizable = True
-            import interface
-            interface.main(page)
+            try:
+                import interface
+                interface.main(page)
+            except Exception as exc:
+                # Mostra o erro na própria janela em vez de deixar ela em branco
+                caminho = registrar_erro_em_arquivo(exc, "interface gráfica")
+                traceback.print_exc()
+                page.controls.clear()
+                page.add(
+                    ft.Text("Não foi possível abrir a interface gráfica.", size=18, color="#ff6b6b"),
+                    ft.Text(f"{type(exc).__name__}: {exc}", size=12, color="#ffffff", selectable=True),
+                    ft.Text(
+                        f"Detalhes salvos em: {caminho}" if caminho else "Feche a janela e use o modo Terminal.",
+                        size=12,
+                        color="#9aa0b4",
+                        selectable=True,
+                    ),
+                )
             page.update()
 
         async def escolher_terminal(_):
@@ -103,7 +134,12 @@ def abrir_modal_selecao() -> str:
                 try:
                     await page.window.close()
                 except Exception:
-                    page.window.destroy()
+                    try:
+                        resultado = page.window.destroy()
+                        if hasattr(resultado, "__await__"):
+                            await resultado
+                    except Exception:
+                        pass
 
         modal = ft.Container(
             content=ft.Column(
@@ -157,10 +193,34 @@ def abrir_modal_selecao() -> str:
 
         page.add(modal)
 
-    if hasattr(ft, "run"):
-        ft.run(launcher_page)
-    else:
-        ft.app(target=launcher_page)
+    try:
+        if hasattr(ft, "run"):
+            ft.run(launcher_page)
+        else:
+            ft.app(target=launcher_page)
+    except Exception as exc:
+        # Ex.: PC sem internet na 1ª execução, antivírus bloqueando o cliente
+        # gráfico do Flet, placa de vídeo sem suporte... O modo Terminal
+        # continua funcionando, então não deixa o programa morrer aqui.
+        caminho = registrar_erro_em_arquivo(exc, "abrir janela Flet")
+        print(f"\n[AVISO] Não foi possível abrir a janela gráfica: {type(exc).__name__}: {exc}")
+        if caminho:
+            print(f"Detalhes salvos em: {caminho}")
+        print("Iniciando no modo Terminal...\n")
+        return "terminal"
+    finally:
+        # O Flet troca o handler do Ctrl+C por um ligado ao loop dele, que já
+        # foi fechado aqui. Sem restaurar, Ctrl+C no modo Terminal dá erro.
+        try:
+            signal.signal(signal.SIGINT, signal.default_int_handler)
+        except (ValueError, OSError):
+            pass
+
+    if escolha["modo"] is None and not escolha["janela_abriu"]:
+        # O Flet encerrou sem nunca mostrar a janela (cliente gráfico não
+        # abriu ou fechou sozinho): cai para o Terminal em vez de sumir.
+        print("\n[AVISO] A janela gráfica não abriu. Iniciando no modo Terminal...\n")
+        return "terminal"
 
     return escolha["modo"]
 
@@ -181,6 +241,17 @@ def main():
     except KeyboardInterrupt:
         print("\nPrograma encerrado pelo usuário.")
         sys.exit(0)
+
+    except Exception as exc:
+        # Antes, qualquer erro aqui fechava a janela do .exe na hora, sem
+        # mostrar nada. Agora mostra o erro, salva o log e espera o Enter.
+        caminho = registrar_erro_em_arquivo(exc, "main")
+        print("\n[ERRO] O AutoTEC Plus encontrou um problema e precisou parar:\n")
+        traceback.print_exc()
+        if caminho:
+            print(f"\nDetalhes salvos em: {caminho}")
+        pausar_console()
+        sys.exit(1)
 
 
 if __name__ == "__main__":
