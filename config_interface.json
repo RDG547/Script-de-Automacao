@@ -1,7 +1,7 @@
 {
     "app_config": {
-        "title": "AutoTEC Plus v4.0 - Automação Multiplataforma",
-        "version": "4.0.0",
+        "title": "AutoTEC Plus v4.1.0 - Automação Multiplataforma",
+        "version": "4.1.0",
         "author": "AutoTEC Plus Team",
         "description": "Interface desktop nativa para automação Windows e Linux",
         "app_type": "desktop_native",
@@ -40,38 +40,19 @@
     "software_categories": {
         "Navegadores": [
             "Google Chrome",
-            "Firefox"
+            "Mozilla Firefox"
         ],
         "Multimídia": [
             "VLC Media Player"
         ],
         "Produtividade": [
-            "Adobe Reader",
-            "WinRAR"
+            "Adobe Acrobat Reader",
+            "WinRAR",
+            "Microsoft Office"
         ],
         "Desenvolvimento": [],
         "Jogos": [],
         "Utilitários": []
-    },
-    "performance_presets": {
-        "Máximo Desempenho": {
-            "disable_visual_effects": true,
-            "disable_startup_programs": true,
-            "clean_temp_files": true,
-            "optimize_services": true
-        },
-        "Equilibrado": {
-            "disable_visual_effects": false,
-            "disable_startup_programs": true,
-            "clean_temp_files": true,
-            "optimize_services": false
-        },
-        "Conservador": {
-            "disable_visual_effects": false,
-            "disable_startup_programs": false,
-            "clean_temp_files": true,
-            "optimize_services": false
-        }
     },
     "activation_servers": {
         "windows": [

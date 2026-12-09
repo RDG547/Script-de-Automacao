@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import platform
+import re
 import shutil
 import sys
 import threading
@@ -21,27 +22,152 @@ try:
 except ImportError:
     psutil = None
 
+import execucao
+from versao import NOME_APP, VERSAO
+
+# Modo gráfico: perguntas viram janelas e as dicas de teclado somem da barra
+execucao.ativar_modo_gui()
+execucao.instalar_console()
+
 # Importação segura do backend (script.py)
 try:
     import script as backend
-except Exception:
+except Exception as _erro_backend:
     backend = None
+    print(f"\x1b[31m✗ Não foi possível carregar as funções do sistema: {_erro_backend}\x1b[0m")
 
 IS_WINDOWS = platform.system() == "Windows"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config_interface.json")
 RECURSOS_DIR = os.path.join(BASE_DIR, "recursos")
+FONTE_TERMINAL = "Consolas" if IS_WINDOWS else "monospace"
 
 # Compatibilidade entre versões do Flet (Icons/icons, Colors/colors)
 Icons = getattr(ft, "Icons", getattr(ft, "icons", None))
 Colors = getattr(ft, "Colors", getattr(ft, "colors", None))
 
 
+# ---------------------------------------------------------------------------
+# Terminal emulado: recebe exatamente o mesmo texto (com cores ANSI e \r) que
+# vai para o terminal de verdade e desenha igual, inclusive a linha de status.
+# ---------------------------------------------------------------------------
+
+# Paleta "Campbell" do console do Windows (cores do modo Terminal)
+CORES_ANSI = {
+    30: "#0C0C0C", 31: "#E74856", 32: "#16C60C", 33: "#C19C00", 34: "#3B78FF",
+    35: "#B4009E", 36: "#3A96DD", 37: "#CCCCCC",
+    90: "#767676", 91: "#E74856", 92: "#16C60C", 93: "#F9F1A5", 94: "#3B78FF",
+    95: "#B4009E", 96: "#61D6D6", 97: "#F2F2F2",
+}
+COR_PADRAO_TERMINAL = "#CCCCCC"
+FUNDO_TERMINAL = "#0C0C0C"
+_RE_ESCAPE = re.compile(r"\x1b\[([0-9;?]*)([A-Za-z])")
+
+
+class TerminalEmulado:
+    def __init__(self, max_linhas: int = 2500):
+        self.lock = threading.Lock()
+        self.max_linhas = max_linhas
+        self.linhas = [[]]          # cada linha: lista de [caractere, cor]
+        self.cursor = 0
+        self.cor = None
+        self.sujas = {0}
+        self.removidas = 0          # linhas descartadas do começo desde o último desenho
+        self.versao = 0
+
+    def escrever(self, texto: str) -> None:
+        with self.lock:
+            pos = 0
+            for m in _RE_ESCAPE.finditer(texto):
+                self._texto(texto[pos:m.start()])
+                self._escape(m.group(1), m.group(2))
+                pos = m.end()
+            self._texto(texto[pos:])
+            self.versao += 1
+
+    def _escape(self, params: str, comando: str) -> None:
+        if comando == "m":
+            for p in (params or "0").split(";"):
+                try:
+                    n = int(p or 0)
+                except ValueError:
+                    continue
+                if n in (0, 39):
+                    self.cor = None
+                elif n in CORES_ANSI:
+                    self.cor = CORES_ANSI[n]
+        elif comando == "K":
+            linha = self.linhas[-1]
+            del linha[self.cursor:]
+            self.sujas.add(len(self.linhas) - 1)
+
+    def _texto(self, texto: str) -> None:
+        for ch in texto:
+            if ch == "\n":
+                self.linhas.append([])
+                self.cursor = 0
+                self.sujas.add(len(self.linhas) - 1)
+                if len(self.linhas) > self.max_linhas:
+                    excesso = len(self.linhas) - self.max_linhas
+                    del self.linhas[:excesso]
+                    self.removidas += excesso
+                    self.sujas = {i - excesso for i in self.sujas if i - excesso >= 0}
+            elif ch == "\r":
+                self.cursor = 0
+            elif ch == "\t":
+                self._texto("    ")
+            elif ch < " " or ch == "\x7f":
+                continue
+            else:
+                linha = self.linhas[-1]
+                if self.cursor < len(linha):
+                    linha[self.cursor] = [ch, self.cor]
+                else:
+                    linha.extend([[" ", None]] * (self.cursor - len(linha)))
+                    linha.append([ch, self.cor])
+                self.cursor += 1
+                self.sujas.add(len(self.linhas) - 1)
+
+    def limpar(self) -> None:
+        with self.lock:
+            self.removidas += len(self.linhas)
+            self.linhas = [[]]
+            self.cursor = 0
+            self.sujas = {0}
+            self.versao += 1
+
+    def coletar_mudancas(self):
+        """Retorna (linhas_removidas_do_inicio, {indice: [(texto, cor), ...]}) e zera as pendências."""
+        with self.lock:
+            removidas, self.removidas = self.removidas, 0
+            mudancas = {}
+            for i in sorted(self.sujas):
+                if i >= len(self.linhas):
+                    continue
+                trechos = []
+                for ch, cor in self.linhas[i]:
+                    if trechos and trechos[-1][1] == cor:
+                        trechos[-1][0] += ch
+                    else:
+                        trechos.append([ch, cor])
+                # Espaços à direita (sobras de linhas apagadas) não aparecem
+                while trechos and not trechos[-1][0].rstrip():
+                    trechos.pop()
+                if trechos:
+                    trechos[-1][0] = trechos[-1][0].rstrip()
+                mudancas[i] = [(t, c) for t, c in trechos]
+            self.sujas = set()
+            return removidas, mudancas, len(self.linhas)
+
+
+terminal = TerminalEmulado()
+execucao.console.adicionar_espelho(terminal.escrever)
+
 def carregar_config():
     padrao = {
         "app_config": {
-            "title": "AutoTEC Plus v4.0 - Automação Multiplataforma",
-            "version": "4.0.0",
+            "title": "AutoTEC Plus v4.1.0 - Automação Multiplataforma",
+            "version": "4.1.0",
             "window": {"width": 1200, "height": 800, "min_width": 900, "min_height": 620},
             "colors": {
                 "primary": "#00d2ff",
@@ -159,17 +285,17 @@ def main(page: ft.Page):
     WARNING = cores.get("warning", "#ffa726")
     ERROR = cores.get("error", "#ff6b6b")
     TEXT_MUTED = "#9aa0b4"
+    BORDA = "#2f3554"
 
-    page.title = app_cfg.get("title", "AutoTEC Plus")
+    page.title = f"{NOME_APP} v{VERSAO} - Automação Multiplataforma"
     page.theme_mode = ft.ThemeMode.DARK
     page.bgcolor = BG
     page.padding = 0
 
-    # Configurar tamanho da janela (compatível com Flet antigo e novo)
     win_cfg = app_cfg.get("window", {})
     if hasattr(page, "window") and page.window is not None:
         page.window.width = win_cfg.get("width", 1200)
-        page.window.height = win_cfg.get("height", 800)
+        page.window.height = win_cfg.get("height", 820)
         page.window.min_width = win_cfg.get("min_width", 900)
         page.window.min_height = win_cfg.get("min_height", 620)
         icon_path = os.path.join(BASE_DIR, "icon.ico")
@@ -179,168 +305,318 @@ def main(page: ft.Page):
             except Exception:
                 pass
 
-    # Estado reativo da aplicação
     estado = {
         "aba_atual": "dashboard",
-        "executando": False,
         "ativo": True,
-        "softwares_selecionados": set(["Google Chrome", "WinRAR"]),
-        "preset_selecionado": "Máximo Desempenho",
+        "softwares_selecionados": set(),
         "kms_windows": config.get("activation_servers", {}).get("windows", ["kms8.msguides.com"])[0],
         "kms_office": config.get("activation_servers", {}).get("office", ["kms8.msguides.com"])[0],
+        "console_expandido": False,
     }
-
-    # --- Componentes de Log em Tempo Real ---
-    lista_logs = ft.ListView(expand=True, spacing=4, auto_scroll=True, padding=10)
-    barra_progresso_global = ft.ProgressBar(value=0, color=PRIMARY, bgcolor="#141626", height=6, visible=False)
-    status_global_txt = ft.Text("Sistema pronto", size=12, color=TEXT_MUTED)
-
-    def adicionar_log(mensagem: str, nivel: str = "INFO"):
-        hora = datetime.now().strftime("%H:%M:%S")
-        cor_nivel = {
-            "INFO": PRIMARY,
-            "OK": SUCCESS,
-            "WARN": WARNING,
-            "ERRO": ERROR,
-        }.get(nivel, "#ffffff")
-
-        lista_logs.controls.append(
-            ft.Row(
-                [
-                    ft.Text(f"[{hora}]", size=11, color=TEXT_MUTED, font_family="monospace"),
-                    ft.Text(f"[{nivel}]", size=11, weight=ft.FontWeight.BOLD, color=cor_nivel, font_family="monospace"),
-                    ft.Text(mensagem, size=12, color="#e6e9f0", expand=True, selectable=True),
-                ],
-                spacing=8,
-            )
-        )
-        if len(lista_logs.controls) > 150:
-            lista_logs.controls.pop(0)
-        try:
-            page.update()
-        except Exception:
-            pass
 
     def notificar(texto: str, cor: str = PRIMARY):
         try:
-            snack = ft.SnackBar(ft.Text(texto, color="#ffffff"), bgcolor=cor, duration=2500)
-            page.overlay.append(snack)
-            snack.open = True
-            page.update()
+            page.show_dialog(ft.SnackBar(ft.Text(texto, color="#ffffff"), bgcolor=cor, duration=2500))
         except Exception:
-            pass
-
-    def executar_tarefa_async(titulo: str, funcao_acao, multiplataforma: bool = False):
-        """Executa tarefas em segundo plano sem travar a interface."""
-        if estado["executando"]:
-            notificar("Já existe uma tarefa em andamento.", WARNING)
-            return
-
-        def worker():
-            estado["executando"] = True
-            barra_progresso_global.visible = True
-            barra_progresso_global.value = None  # Indeterminado
-            status_global_txt.value = f"Executando: {titulo}..."
-            adicionar_log(f"Iniciando: {titulo}", "INFO")
-
             try:
-                if (IS_WINDOWS or multiplataforma) and backend is not None and funcao_acao is not None:
-                    funcao_acao()
-                    barra_progresso_global.value = 1.0
-                    adicionar_log(f"Concluído: {titulo}", "OK")
-                    notificar(f"{titulo} concluído!", SUCCESS)
-                else:
-                    adicionar_log(f"'{titulo}' é exclusivo para Windows e foi ignorado no Linux.", "WARN")
-                    notificar("Recurso exclusivo do Windows", WARNING)
-            except Exception as exc:
-                adicionar_log(f"Erro em '{titulo}': {exc}", "ERRO")
-                notificar(f"Erro: {exc}", ERROR)
-            finally:
-                estado["executando"] = False
-                barra_progresso_global.visible = False
-                barra_progresso_global.value = 0
-                status_global_txt.value = "Sistema pronto"
+                snack = ft.SnackBar(ft.Text(texto, color="#ffffff"), bgcolor=cor, duration=2500)
+                page.overlay.append(snack)
+                snack.open = True
+                page.update()
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------
+    # Execução das ações (as mesmas do menu do Terminal)
+    # ------------------------------------------------------------------
+    def iniciar_acao(chave: str, *args):
+        if backend is None:
+            notificar("Funções do sistema indisponíveis (veja o console).", ERROR)
+            return
+        if execucao.acao_em_andamento():
+            notificar("Já existe uma tarefa em andamento. Pule ou cancele antes de iniciar outra.", WARNING)
+            return
+        titulo, _funcao, so_windows = backend.ACOES[chave]
+        if so_windows and not IS_WINDOWS:
+            print(f"\x1b[33m⚠ '{titulo}' depende de recursos exclusivos do Windows.\x1b[0m")
+            notificar("Recurso exclusivo do Windows", WARNING)
+            return
+        threading.Thread(target=backend.executar_acao_por_id, args=(chave, *args), daemon=True).start()
+
+    def pular_etapa(_=None):
+        if execucao.controle.pedir_pular():
+            print("\x1b[33m» Pulando a etapa atual...\x1b[0m")
+        else:
+            notificar("Nenhuma tarefa em andamento.", WARNING)
+
+    def cancelar_acao(_=None):
+        if execucao.controle.pedir_cancelar():
+            print("\x1b[33m■ Cancelando a ação...\x1b[0m")
+        else:
+            notificar("Nenhuma tarefa em andamento.", WARNING)
+
+    # Perguntas Sim/Não do backend viram uma janela (a tarefa espera a resposta)
+    def perguntar_na_janela(pergunta: str, padrao: bool) -> bool:
+        resposta = {"valor": padrao}
+        respondido = threading.Event()
+
+        def responder(valor):
+            resposta["valor"] = valor
+            respondido.set()
+            try:
+                page.pop_dialog()
+            except Exception:
+                pass
+
+        dialogo = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Confirmação"),
+            content=ft.Text(pergunta),
+            actions=[
+                ft.TextButton("Não", on_click=lambda _: responder(False)),
+                ft.Button("Sim", bgcolor=PRIMARY, color="#0b1020", on_click=lambda _: responder(True)),
+            ],
+        )
+        print(f"\x1b[96m? {pergunta}\x1b[0m")
+        try:
+            page.show_dialog(dialogo)
+        except Exception:
+            return padrao
+        while not respondido.wait(0.25):
+            if execucao.controle.cancelado or not estado["ativo"]:
                 try:
-                    page.update()
+                    page.pop_dialog()
                 except Exception:
                     pass
+                break
+        print(f"\x1b[96m   Resposta: {'Sim' if resposta['valor'] else 'Não'}\x1b[0m")
+        return resposta["valor"]
 
-        threading.Thread(target=worker, daemon=True).start()
+    execucao.registrar_manipulador_perguntas(perguntar_na_janela)
 
-    # --- Cards de Monitoramento em Tempo Real (Dashboard) ---
+    # ------------------------------------------------------------------
+    # Painel de progresso (fica visível em todas as abas)
+    # ------------------------------------------------------------------
+    prog_titulo = ft.Text("", size=15, weight=ft.FontWeight.BOLD, color="#ffffff")
+    prog_chip_txt = ft.Text("", size=11, weight=ft.FontWeight.W_600, color="#0b1020")
+    prog_chip = ft.Container(content=prog_chip_txt, bgcolor=PRIMARY, border_radius=10,
+                             padding=ft.Padding.symmetric(horizontal=10, vertical=3))
+    prog_pct = ft.Text("", size=22, weight=ft.FontWeight.BOLD, color="#16C60C", width=80)
+    prog_barra = ft.ProgressBar(value=0, color="#16C60C", bgcolor="#141626", height=10, border_radius=5, expand=True)
+    prog_caminho = ft.Text("", size=13, color="#ffffff", selectable=True)
+    prog_detalhe = ft.Text("", size=12, color=TEXT_MUTED, selectable=True)
+    prog_tempos = ft.Text("", size=12, color=TEXT_MUTED)
+    btn_pular = ft.OutlinedButton("Pular etapa", icon=Icons.SKIP_NEXT_ROUNDED, on_click=pular_etapa)
+    btn_cancelar = ft.Button("Cancelar", icon=Icons.STOP_ROUNDED, bgcolor=ERROR, color="#ffffff", on_click=cancelar_acao)
+
+    painel_progresso = ft.Container(
+        content=ft.Column(
+            [
+                ft.Row(
+                    [
+                        ft.Row([ft.Icon(Icons.AUTORENEW_ROUNDED, color=PRIMARY, size=20), prog_titulo, prog_chip], spacing=10),
+                        ft.Row([btn_pular, btn_cancelar], spacing=10),
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                ),
+                ft.Row([prog_pct, prog_barra], spacing=12, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                prog_caminho,
+                prog_detalhe,
+                prog_tempos,
+            ],
+            spacing=6,
+        ),
+        bgcolor=CARD,
+        border_radius=14,
+        padding=16,
+        border=ft.Border.all(1, BORDA),
+        visible=False,
+    )
+
+    def atualizar_painel_progresso() -> bool:
+        snap = execucao.progresso.instantaneo()
+        situacao = snap["estado"]
+        if situacao == "ocioso":
+            if painel_progresso.visible:
+                painel_progresso.visible = False
+                return True
+            return False
+
+        painel_progresso.visible = True
+        prog_titulo.value = snap["titulo"]
+        rotulos = {
+            "executando": ("EM ANDAMENTO", PRIMARY),
+            "concluido": ("CONCLUÍDO", SUCCESS),
+            "aviso": ("CONCLUÍDO COM FALHAS", WARNING),
+            "cancelado": ("CANCELADO", WARNING),
+            "erro": ("ERRO", ERROR),
+        }
+        prog_chip_txt.value, prog_chip.bgcolor = rotulos.get(situacao, ("", PRIMARY))
+        rodando = situacao == "executando"
+        btn_pular.visible = rodando
+        btn_cancelar.visible = rodando
+
+        pct = snap["porcentagem"]
+        if rodando and pct is None:
+            prog_barra.value = None  # animação de "trabalhando" quando não há porcentagem
+            prog_pct.value = "..."
+        else:
+            valor = (pct if pct is not None else 0) / 100.0
+            prog_barra.value = valor
+            prog_pct.value = f"{(pct or 0):.0f}%"
+        prog_barra.color = {"cancelado": WARNING, "erro": ERROR, "aviso": WARNING}.get(situacao, "#16C60C")
+
+        if rodando:
+            prog_caminho.value = " › ".join(snap["caminho"]) or "Preparando..."
+            prog_detalhe.value = snap["detalhe"] or ""
+            tempos = (f"Tempo total: {execucao.formatar_tempo(snap['tempo_total'])}   •   "
+                      f"Nesta etapa: {execucao.formatar_tempo(snap['tempo_etapa'])}   •   ")
+            parado = snap["sem_atividade"]
+            if parado >= 30:
+                tempos += (f"Sem nova saída há {execucao.formatar_tempo(parado)} — o processo continua rodando; "
+                           f"se quiser seguir sem esta etapa, use \"Pular etapa\".")
+                prog_tempos.color = WARNING
+            else:
+                tempos += "Atividade recente ✓"
+                prog_tempos.color = TEXT_MUTED
+            prog_tempos.value = tempos
+        else:
+            prog_caminho.value = snap["mensagem_final"] or {
+                "concluido": "Tarefa finalizada.", "cancelado": "Tarefa cancelada.", "erro": "A tarefa terminou com erro.",
+                "aviso": "Tarefa finalizada com falhas em alguma etapa.",
+            }.get(situacao, "")
+            prog_detalhe.value = "Veja os detalhes no console abaixo."
+            prog_tempos.value = f"Duração: {execucao.formatar_tempo(snap['tempo_total'])}"
+            prog_tempos.color = TEXT_MUTED
+        return True
+
+    # ------------------------------------------------------------------
+    # Console (espelho fiel do modo Terminal)
+    # ------------------------------------------------------------------
+    lista_console = ft.ListView(expand=True, spacing=0, auto_scroll=True, padding=10)
+    linhas_ui = []
+
+    def _texto_linha(trechos):
+        if not trechos:
+            return ft.Text(" ", size=13, font_family=FONTE_TERMINAL, color=COR_PADRAO_TERMINAL)
+        return ft.Text(
+            spans=[ft.TextSpan(t, style=ft.TextStyle(color=c or COR_PADRAO_TERMINAL, font_family=FONTE_TERMINAL, size=13))
+                   for t, c in trechos],
+            size=13,
+            font_family=FONTE_TERMINAL,
+            selectable=True,
+        )
+
+    def sincronizar_console() -> bool:
+        removidas, mudancas, total = terminal.coletar_mudancas()
+        if not removidas and not mudancas and len(linhas_ui) == total:
+            return False
+        if removidas:
+            del linhas_ui[:removidas]
+            del lista_console.controls[:removidas]
+        while len(linhas_ui) < total:
+            ctrl = _texto_linha([])
+            linhas_ui.append(ctrl)
+            lista_console.controls.append(ctrl)
+        for i, trechos in mudancas.items():
+            if i < len(linhas_ui):
+                novo = _texto_linha(trechos)
+                linhas_ui[i] = novo
+                lista_console.controls[i] = novo
+        return True
+
+    def limpar_console(_=None):
+        terminal.limpar()
+        linhas_ui.clear()
+        lista_console.controls.clear()
+        page.update()
+
+    console_container = ft.Container(content=lista_console, bgcolor=FUNDO_TERMINAL, border_radius=10,
+                                     border=ft.Border.all(1, "#2a304d"), height=250)
+    btn_expandir = ft.IconButton(icon=Icons.OPEN_IN_FULL_ROUNDED, tooltip="Expandir/recolher o console",
+                                 icon_color=TEXT_MUTED)
+
+    painel_console = ft.Container(
+        content=ft.Column(
+            [
+                ft.Row(
+                    [
+                        ft.Row([ft.Icon(Icons.TERMINAL_ROUNDED, size=18, color=PRIMARY),
+                                ft.Text("Console (igual ao modo Terminal)", size=14, weight=ft.FontWeight.W_600, color="#ffffff")],
+                               spacing=8),
+                        ft.Row([ft.IconButton(icon=Icons.DELETE_OUTLINE, tooltip="Limpar console",
+                                              icon_color=TEXT_MUTED, on_click=limpar_console), btn_expandir], spacing=0),
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                ),
+                console_container,
+            ],
+            spacing=6,
+            expand=True,
+        ),
+        bgcolor=CARD,
+        border_radius=14,
+        padding=12,
+        border=ft.Border.all(1, BORDA),
+    )
+
+    # ------------------------------------------------------------------
+    # Métricas do dashboard
+    # ------------------------------------------------------------------
     cpu_val_txt = ft.Text("0%", size=26, weight=ft.FontWeight.BOLD, color=PRIMARY)
     cpu_bar = ft.ProgressBar(value=0, color=PRIMARY, bgcolor="#141626", height=8)
-
     ram_val_txt = ft.Text("0%", size=26, weight=ft.FontWeight.BOLD, color=SECONDARY)
     ram_sub_txt = ft.Text("Calculando...", size=11, color=TEXT_MUTED)
     ram_bar = ft.ProgressBar(value=0, color=SECONDARY, bgcolor="#141626", height=8)
-
     disk_val_txt = ft.Text("0%", size=26, weight=ft.FontWeight.BOLD, color=WARNING)
     disk_sub_txt = ft.Text("Calculando...", size=11, color=TEXT_MUTED)
     disk_bar = ft.ProgressBar(value=0, color=WARNING, bgcolor="#141626", height=8)
 
-    def criar_card_metrica(titulo, icone, valor_ctrl, sub_ctrl, barra_ctrl, cor_destaque):
-        return ft.Container(
-            content=ft.Column(
-                [
-                    ft.Row(
-                        [
-                            ft.Icon(icone, color=cor_destaque, size=22),
-                            ft.Text(titulo, size=14, weight=ft.FontWeight.W_600, color="#ffffff"),
-                        ],
-                        spacing=8,
-                    ),
-                    valor_ctrl,
-                    sub_ctrl,
-                    barra_ctrl,
-                ],
-                spacing=8,
-            ),
-            bgcolor=CARD,
-            border_radius=14,
-            padding=18,
-            expand=True,
-            border=ft.Border.all(1, "#2f3554"),
-            animate=ft.Animation(300, ft.AnimationCurve.EASE_OUT),
-        )
+    def card(conteudo, expand=None, width=None, padding=18):
+        return ft.Container(content=conteudo, bgcolor=CARD, border_radius=14, padding=padding,
+                            border=ft.Border.all(1, BORDA), expand=expand, width=width)
 
-    # --- Views Dinâmicas ---
+    def criar_card_metrica(titulo, icone, valor_ctrl, sub_ctrl, barra_ctrl, cor_destaque):
+        return card(ft.Column([ft.Row([ft.Icon(icone, color=cor_destaque, size=22),
+                                       ft.Text(titulo, size=14, weight=ft.FontWeight.W_600, color="#ffffff")], spacing=8),
+                               valor_ctrl, sub_ctrl, barra_ctrl], spacing=8), expand=True)
+
+    def botao_acao(texto, icone, chave, principal=False, cor=None):
+        if principal:
+            return ft.Button(texto, icon=icone, bgcolor=cor or PRIMARY, color="#0b1020", height=46,
+                             on_click=lambda _: iniciar_acao(chave))
+        return ft.OutlinedButton(texto, icon=icone, height=46, on_click=lambda _: iniciar_acao(chave))
+
+    def cabecalho(titulo, subtitulo):
+        return ft.Column([ft.Text(titulo, size=24, weight=ft.FontWeight.BOLD, color="#ffffff"),
+                          ft.Text(subtitulo, size=13, color=TEXT_MUTED)], spacing=2)
+
+    # ------------------------------------------------------------------
+    # Abas (todas as funções do menu do Terminal)
+    # ------------------------------------------------------------------
     def view_dashboard():
         so_nome = f"{platform.system()} {platform.release()}"
         admin_ok = backend.verificar_admin() if backend and hasattr(backend, "verificar_admin") else False
         badge_cor = SUCCESS if admin_ok else WARNING
         badge_txt = "Administrador / Root" if admin_ok else "Usuário Padrão"
-
         return ft.Column(
             [
                 ft.Row(
                     [
-                        ft.Column(
-                            [
-                                ft.Text("Painel de Controle", size=24, weight=ft.FontWeight.BOLD, color="#ffffff"),
-                                ft.Text(f"Monitoramento em tempo real • {so_nome}", size=13, color=TEXT_MUTED),
-                            ],
-                            spacing=2,
-                        ),
+                        cabecalho("Painel de Controle", f"Monitoramento em tempo real • {so_nome}"),
                         ft.Container(
-                            content=ft.Row(
-                                [
-                                    ft.Icon(Icons.SHIELD, size=16, color=badge_cor),
-                                    ft.Text(badge_txt, size=12, color=badge_cor, weight=ft.FontWeight.W_600),
-                                ],
-                                spacing=6,
-                            ),
-                            bgcolor="#1c2036",
-                            padding=ft.Padding.symmetric(horizontal=12, vertical=6),
-                            border_radius=20,
-                            border=ft.Border.all(1, badge_cor),
+                            content=ft.Row([ft.Icon(Icons.SHIELD, size=16, color=badge_cor),
+                                            ft.Text(badge_txt, size=12, color=badge_cor, weight=ft.FontWeight.W_600)], spacing=6),
+                            bgcolor="#1c2036", padding=ft.Padding.symmetric(horizontal=12, vertical=6),
+                            border_radius=20, border=ft.Border.all(1, badge_cor),
                         ),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 ),
                 ft.Row(
                     [
-                        criar_card_metrica("Uso de CPU", Icons.MEMORY, cpu_val_txt, ft.Text(f"{os.cpu_count() or 1} núcleos lógicos", size=11, color=TEXT_MUTED), cpu_bar, PRIMARY),
+                        criar_card_metrica("Uso de CPU", Icons.MEMORY, cpu_val_txt,
+                                           ft.Text(f"{os.cpu_count() or 1} núcleos lógicos", size=11, color=TEXT_MUTED), cpu_bar, PRIMARY),
                         criar_card_metrica("Memória RAM", Icons.STORAGE, ram_val_txt, ram_sub_txt, ram_bar, SECONDARY),
                         criar_card_metrica("Armazenamento", Icons.DISC_FULL, disk_val_txt, disk_sub_txt, disk_bar, WARNING),
                     ],
@@ -349,80 +625,20 @@ def main(page: ft.Page):
                 ft.Text("Ações Rápidas", size=16, weight=ft.FontWeight.W_600, color="#ffffff"),
                 ft.Row(
                     [
-                        ft.Button(
-                            "Executar Script Completo",
-                            icon=Icons.PLAY_ARROW_ROUNDED,
-                            bgcolor=PRIMARY,
-                            color="#0b1020",
-                            height=46,
-                            on_click=lambda _: executar_tarefa_async(
-                                "Script Completo",
-                                backend.executar_script_completo if backend else None,
-                            ),
-                        ),
-                        ft.OutlinedButton(
-                            "Ativar Windows",
-                            icon=Icons.VERIFIED_USER,
-                            height=46,
-                            on_click=lambda _: executar_tarefa_async(
-                                "Ativação do Windows",
-                                backend.AtivadorWindows.verificar_e_ativar_windows if backend else None,
-                            ),
-                        ),
-                        ft.OutlinedButton(
-                            "Ativar Office",
-                            icon=Icons.DESCRIPTION,
-                            height=46,
-                            on_click=lambda _: executar_tarefa_async(
-                                "Ativação do Office",
-                                backend.ativar_office if backend else None,
-                            ),
-                        ),
-                        ft.Button(
-                            "Atualizar Sistema",
-                            icon=Icons.SYSTEM_UPDATE_ALT,
-                            bgcolor=SECONDARY,
-                            color="#0b1020",
-                            height=46,
-                            on_click=lambda _: executar_tarefa_async(
-                                "Atualizar Sistema",
-                                backend.atualizar_sistema if backend else None,
-                                multiplataforma=True,
-                            ),
-                        ),
+                        botao_acao("Executar Script Completo", Icons.PLAY_ARROW_ROUNDED, "script_completo", principal=True),
+                        botao_acao("Atualizar Sistema", Icons.SYSTEM_UPDATE_ALT, "atualizar_sistema", principal=True, cor=SECONDARY),
+                        ft.OutlinedButton("Instalar Softwares", icon=Icons.APPS_ROUNDED, height=46, on_click=lambda _: navegar("softwares")),
+                        botao_acao("Ativar Windows", Icons.VERIFIED_USER, "ativar_windows"),
+                        botao_acao("Ativar Office", Icons.DESCRIPTION, "ativar_office"),
+                        botao_acao("Otimizar Desempenho", Icons.SPEED_ROUNDED, "desempenho_completo"),
                     ],
                     spacing=12,
                     wrap=True,
-                ),
-                ft.Container(
-                    content=ft.Column(
-                        [
-                            ft.Row(
-                                [
-                                    ft.Icon(Icons.TERMINAL, size=18, color=PRIMARY),
-                                    ft.Text("Console em Tempo Real", size=14, weight=ft.FontWeight.W_600, color="#ffffff"),
-                                ],
-                                spacing=8,
-                            ),
-                            ft.Container(
-                                content=lista_logs,
-                                bgcolor="#0f1120",
-                                border_radius=10,
-                                height=220,
-                                border=ft.Border.all(1, "#2a304d"),
-                            ),
-                        ],
-                        spacing=10,
-                    ),
-                    bgcolor=CARD,
-                    border_radius=14,
-                    padding=16,
-                    border=ft.Border.all(1, "#2f3554"),
+                    run_spacing=12,
                 ),
             ],
-            spacing=18,
+            spacing=16,
             scroll=ft.ScrollMode.AUTO,
-            expand=True,
         )
 
     def view_ativacao():
@@ -448,346 +664,215 @@ def main(page: ft.Page):
 
         return ft.Column(
             [
-                ft.Text("Ativação de Licenças", size=24, weight=ft.FontWeight.BOLD, color="#ffffff"),
-                ft.Text("Gerencie a ativação do Windows e do pacote Microsoft Office.", size=13, color=TEXT_MUTED),
+                cabecalho("Ativação de Licenças", "Gerencie a ativação do Windows e do pacote Microsoft Office."),
                 ft.Row(
                     [
-                        ft.Container(
-                            content=ft.Column(
-                                [
-                                    ft.Row([ft.Icon(Icons.WINDOW, color=PRIMARY, size=26), ft.Text("Windows", size=18, weight=ft.FontWeight.BOLD)]),
-                                    ft.Text("Tenta múltiplos servidores KMS e, se necessário, aplica Massgrave (MAS: HWID / KMS38 / OnlineKMS).", size=12, color=TEXT_MUTED),
-                                    dd_win,
-                                    ft.Button(
-                                        "Verificar e Ativar Windows",
-                                        icon=Icons.CHECK_CIRCLE,
-                                        bgcolor=PRIMARY,
-                                        color="#0b1020",
-                                        on_click=lambda _: executar_tarefa_async(
-                                            f"Ativação Windows ({estado['kms_windows']})",
-                                            backend.AtivadorWindows.verificar_e_ativar_windows if backend else None,
-                                        ),
-                                    ),
-                                ],
-                                spacing=14,
-                            ),
-                            bgcolor=CARD,
-                            padding=20,
-                            border_radius=14,
-                            expand=True,
-                            border=ft.Border.all(1, "#2f3554"),
-                        ),
-                        ft.Container(
-                            content=ft.Column(
-                                [
-                                    ft.Row([ft.Icon(Icons.ARTICLE, color=WARNING, size=26), ft.Text("Microsoft Office", size=18, weight=ft.FontWeight.BOLD)]),
-                                    ft.Text("Tenta ativação via ospp.vbs + KMS e, em caso de falha, aciona Massgrave (MAS: Ohook / OnlineKMS).", size=12, color=TEXT_MUTED),
-                                    dd_off,
-                                    ft.Button(
-                                        "Ativar Pacote Office",
-                                        icon=Icons.CHECK_CIRCLE,
-                                        bgcolor=WARNING,
-                                        color="#0b1020",
-                                        on_click=lambda _: executar_tarefa_async(
-                                            f"Ativação Office ({estado['kms_office']})",
-                                            backend.ativar_office if backend else None,
-                                        ),
-                                    ),
-                                ],
-                                spacing=14,
-                            ),
-                            bgcolor=CARD,
-                            padding=20,
-                            border_radius=14,
-                            expand=True,
-                            border=ft.Border.all(1, "#2f3554"),
-                        ),
+                        card(ft.Column([
+                            ft.Row([ft.Icon(Icons.WINDOW, color=PRIMARY, size=26), ft.Text("Windows", size=18, weight=ft.FontWeight.BOLD)]),
+                            ft.Text("Tenta múltiplos servidores KMS e, se necessário, aplica Massgrave (MAS: HWID / KMS38 / OnlineKMS).", size=12, color=TEXT_MUTED),
+                            dd_win,
+                            ft.Button("Verificar e Ativar Windows", icon=Icons.CHECK_CIRCLE, bgcolor=PRIMARY, color="#0b1020",
+                                      on_click=lambda _: iniciar_acao("ativar_windows")),
+                        ], spacing=14), expand=True, padding=20),
+                        card(ft.Column([
+                            ft.Row([ft.Icon(Icons.ARTICLE, color=WARNING, size=26), ft.Text("Microsoft Office", size=18, weight=ft.FontWeight.BOLD)]),
+                            ft.Text("Tenta ativação via ospp.vbs + KMS e, em caso de falha, aciona Massgrave (MAS: Ohook / OnlineKMS).", size=12, color=TEXT_MUTED),
+                            dd_off,
+                            ft.Button("Ativar Pacote Office", icon=Icons.CHECK_CIRCLE, bgcolor=WARNING, color="#0b1020",
+                                      on_click=lambda _: iniciar_acao("ativar_office")),
+                        ], spacing=14), expand=True, padding=20),
                     ],
                     spacing=16,
                 ),
             ],
-            spacing=18,
-            expand=True,
+            spacing=16,
+            scroll=ft.ScrollMode.AUTO,
         )
 
     def view_softwares():
-        categorias = config.get("software_categories", {})
-        cards = []
+        lista = list(getattr(backend, "SOFTWARES_INSTALAVEIS", [])) if backend else []
+        descricoes = {
+            "Adobe Acrobat Reader": "Leitor de PDF",
+            "Google Chrome": "Navegador",
+            "Mozilla Firefox": "Navegador",
+            "WinRAR": "Compactador de arquivos",
+            "VLC Media Player": "Player de vídeo e música",
+            "Microsoft Office": "Word, Excel e PowerPoint (Office 2019 Pro Plus)" if IS_WINDOWS else "No Linux instala o LibreOffice",
+        }
+        checks = []
 
-        def toggle_sw(nome, marcado):
+        def alternar(nome, marcado):
             if marcado:
                 estado["softwares_selecionados"].add(nome)
             else:
                 estado["softwares_selecionados"].discard(nome)
 
-        for cat, lista_sw in categorias.items():
-            if not lista_sw:
-                continue
-            checks = [
-                ft.Checkbox(
-                    label=sw,
-                    value=sw in estado["softwares_selecionados"],
-                    active_color=PRIMARY,
-                    on_change=lambda e, s=sw: toggle_sw(s, e.control.value),
-                )
-                for sw in lista_sw
-            ]
-            cards.append(
-                ft.Container(
-                    content=ft.Column(
-                        [ft.Text(cat, size=15, weight=ft.FontWeight.BOLD, color=PRIMARY)] + checks,
-                        spacing=6,
-                    ),
-                    bgcolor=CARD,
-                    padding=16,
-                    border_radius=14,
-                    width=260,
-                    border=ft.Border.all(1, "#2f3554"),
-                )
+        for nome in lista:
+            instalado = IS_WINDOWS and backend and backend.localizar_executavel(nome)
+            checks.append(
+                card(ft.Row(
+                    [
+                        ft.Checkbox(value=nome in estado["softwares_selecionados"], active_color=PRIMARY,
+                                    on_change=lambda e, n=nome: alternar(n, e.control.value)),
+                        ft.Column([ft.Text(nome, size=15, weight=ft.FontWeight.BOLD, color="#ffffff"),
+                                   ft.Text(descricoes.get(nome, ""), size=12, color=TEXT_MUTED)], spacing=2, expand=True),
+                        ft.Container(ft.Text("instalado", size=11, color="#0b1020", weight=ft.FontWeight.W_600),
+                                     bgcolor=SUCCESS, border_radius=8, padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                                     visible=bool(instalado)),
+                    ],
+                    spacing=10,
+                ), width=330, padding=12)
             )
 
-        def instalar_selecionados(_):
-            selecionados = list(estado["softwares_selecionados"])
+        def instalar(selecionados):
             if not selecionados:
                 notificar("Selecione pelo menos um software.", WARNING)
                 return
+            ordem = [n for n in lista if n in selecionados]
+            iniciar_acao("instalar_softwares", ordem)
 
-            def rodar_win():
-                if backend:
-                    backend.InstaladorSoftware.verificar_instalacao_do_chocolatey()
-                    for sw in selecionados:
-                        backend.InstaladorSoftware.instalar_software(sw)
-
-            executar_tarefa_async(
-                f"Instalação de {len(selecionados)} software(s)",
-                rodar_win,
-                multiplataforma=True,
-            )
+        def marcar_todos(valor):
+            estado["softwares_selecionados"] = set(lista) if valor else set()
+            navegar("softwares")
 
         return ft.Column(
             [
                 ft.Row(
                     [
-                        ft.Column(
-                            [
-                                ft.Text("Instalação de Softwares", size=24, weight=ft.FontWeight.BOLD, color="#ffffff"),
-                                ft.Text("Escolha os programas que deseja instalar automaticamente.", size=13, color=TEXT_MUTED),
-                            ],
-                            spacing=2,
-                        ),
-                        ft.Button(
-                            "Instalar Selecionados",
-                            icon=Icons.DOWNLOAD_ROUNDED,
-                            bgcolor=SUCCESS,
-                            color="#0b1020",
-                            height=44,
-                            on_click=instalar_selecionados,
-                        ),
+                        cabecalho("Instalação de Softwares", "Os mesmos programas do modo Terminal (Chocolatey → Winget → instalador oficial)."),
+                        ft.Row([
+                            ft.OutlinedButton("Marcar todos", on_click=lambda _: marcar_todos(True)),
+                            ft.OutlinedButton("Limpar", on_click=lambda _: marcar_todos(False)),
+                        ], spacing=8),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    wrap=True,
                 ),
-                ft.Row(cards, wrap=True, spacing=14, run_spacing=14),
+                ft.Row(checks, wrap=True, spacing=12, run_spacing=12),
+                ft.Row(
+                    [
+                        ft.Button("Instalar Selecionados", icon=Icons.DOWNLOAD_ROUNDED, bgcolor=SUCCESS, color="#0b1020",
+                                  height=46, on_click=lambda _: instalar(set(estado["softwares_selecionados"]))),
+                        ft.OutlinedButton("Instalar Todos", icon=Icons.DOWNLOAD_FOR_OFFLINE_ROUNDED, height=46,
+                                          on_click=lambda _: instalar(set(lista))),
+                    ],
+                    spacing=12,
+                ),
             ],
-            spacing=18,
+            spacing=16,
             scroll=ft.ScrollMode.AUTO,
-            expand=True,
-        )
-
-    def view_desempenho():
-        presets = config.get("performance_presets", {})
-        cards_preset = []
-
-        for nome_preset, opcoes in presets.items():
-            selecionado = estado["preset_selecionado"] == nome_preset
-            itens_txt = [
-                f"{'✓' if val else '•'} {chave.replace('_', ' ').capitalize()}"
-                for chave, val in opcoes.items()
-            ]
-            cards_preset.append(
-                ft.Container(
-                    content=ft.Column(
-                        [
-                            ft.Row(
-                                [
-                                    ft.Icon(Icons.SPEED, color=PRIMARY if selecionado else TEXT_MUTED),
-                                    ft.Text(nome_preset, size=16, weight=ft.FontWeight.BOLD),
-                                ],
-                                spacing=8,
-                            ),
-                            ft.Column([ft.Text(t, size=12, color=TEXT_MUTED) for t in itens_txt], spacing=4),
-                            ft.Button(
-                                "Aplicar Perfil",
-                                bgcolor=PRIMARY if selecionado else "#323856",
-                                color="#0b1020" if selecionado else "#ffffff",
-                                on_click=lambda _, np=nome_preset: executar_tarefa_async(
-                                    f"Perfil de Desempenho: {np}",
-                                    backend.ConfiguradorWindows.desativar_servicos_do_windows if backend else None,
-                                ),
-                            ),
-                        ],
-                        spacing=12,
-                    ),
-                    bgcolor=CARD,
-                    padding=18,
-                    border_radius=14,
-                    expand=True,
-                    border=ft.Border.all(2 if selecionado else 1, PRIMARY if selecionado else "#2f3554"),
-                    animate=ft.Animation(250, ft.AnimationCurve.EASE_OUT),
-                )
-            )
-
-        return ft.Column(
-            [
-                ft.Text("Otimização e Desempenho", size=24, weight=ft.FontWeight.BOLD, color="#ffffff"),
-                ft.Text("Perfis carregados dinamicamente do config_interface.json.", size=13, color=TEXT_MUTED),
-                ft.Row(cards_preset, spacing=14),
-            ],
-            spacing=18,
-            expand=True,
         )
 
     def view_atualizar():
         sistema_desc = (
-            "Windows Update completo + Winget (atualiza sistema e aplicativos até a última versão)."
+            "Windows Update (API nativa, uma atualização por vez, com progresso) + Winget para os aplicativos."
             if IS_WINDOWS
-            else "Gerenciador nativo (APT / Pacman / DNF / Zypper) + Flatpak (atualização completa do sistema)."
+            else "Gerenciador nativo (APT / Pacman / DNF / Zypper) + Flatpak, com a saída ao vivo."
         )
         return ft.Column(
             [
-                ft.Text("Atualizar Sistema", size=24, weight=ft.FontWeight.BOLD, color="#ffffff"),
-                ft.Text(sistema_desc, size=13, color=TEXT_MUTED),
-                ft.Container(
-                    content=ft.Column(
-                        [
-                            ft.Row(
-                                [
-                                    ft.Icon(Icons.SYSTEM_UPDATE_ALT, color=PRIMARY, size=28),
-                                    ft.Text(f"Atualização Multiplataforma ({platform.system()})", size=18, weight=ft.FontWeight.BOLD),
-                                ],
-                                spacing=10,
-                            ),
-                            ft.Text(
-                                "Verifica e instala todas as atualizações disponíveis até a versão mais recente sem travar a interface.",
-                                size=13,
-                                color=TEXT_MUTED,
-                            ),
-                            ft.Button(
-                                "Iniciar Atualização Completa",
-                                icon=Icons.ROCKET_LAUNCH,
-                                bgcolor=PRIMARY,
-                                color="#0b1020",
-                                height=48,
-                                on_click=lambda _: executar_tarefa_async(
-                                    "Atualizar Sistema",
-                                    backend.atualizar_sistema if backend else None,
-                                    multiplataforma=True,
-                                ),
-                            ),
-                        ],
-                        spacing=14,
-                    ),
-                    bgcolor=CARD,
-                    padding=22,
-                    border_radius=14,
-                    border=ft.Border.all(1, "#2f3554"),
-                ),
+                cabecalho("Atualizar Sistema", sistema_desc),
+                card(ft.Column([
+                    ft.Row([ft.Icon(Icons.SYSTEM_UPDATE_ALT, color=PRIMARY, size=28),
+                            ft.Text(f"Atualização completa ({platform.system()})", size=18, weight=ft.FontWeight.BOLD)], spacing=10),
+                    ft.Text("Acompanhe a porcentagem, a atualização atual e o tempo no painel de progresso. "
+                            "Se alguma etapa demorar demais, use \"Pular etapa\".", size=13, color=TEXT_MUTED),
+                    ft.Button("Iniciar Atualização Completa", icon=Icons.ROCKET_LAUNCH, bgcolor=PRIMARY, color="#0b1020",
+                              height=48, on_click=lambda _: iniciar_acao("atualizar_sistema")),
+                ], spacing=14), padding=22),
             ],
-            spacing=18,
-            expand=True,
+            spacing=16,
+            scroll=ft.ScrollMode.AUTO,
         )
 
-    def view_logs():
+    def view_desempenho():
+        def opcao(titulo, descricao, icone, chave, principal=False):
+            return card(ft.Column([
+                ft.Row([ft.Icon(icone, color=PRIMARY if principal else TEXT_MUTED), ft.Text(titulo, size=16, weight=ft.FontWeight.BOLD)], spacing=8),
+                ft.Text(descricao, size=12, color=TEXT_MUTED),
+                ft.Button("Executar", bgcolor=PRIMARY if principal else "#323856", color="#0b1020" if principal else "#ffffff",
+                          on_click=lambda _: iniciar_acao(chave)),
+            ], spacing=12), expand=True)
+
         return ft.Column(
             [
+                cabecalho("Otimização e Desempenho", "As mesmas opções do menu \"Configurações de desempenho\" do modo Terminal."),
                 ft.Row(
                     [
-                        ft.Text("Histórico e Logs em Tempo Real", size=24, weight=ft.FontWeight.BOLD, color="#ffffff"),
-                        ft.OutlinedButton(
-                            "Limpar Logs",
-                            icon=Icons.DELETE_OUTLINE,
-                            on_click=lambda _: (lista_logs.controls.clear(), page.update()),
-                        ),
+                        opcao("Aplicar todas as configurações", "Desativa serviços desnecessários e ajusta a aparência para melhor desempenho.",
+                              Icons.SPEED_ROUNDED, "desempenho_completo", principal=True),
+                        opcao("Desativar serviços do Windows", "Desativa SysMain (Superfetch) e Windows Update.",
+                              Icons.MISCELLANEOUS_SERVICES_ROUNDED, "desativar_servicos"),
+                        opcao("Configurar aparência", "Abre as Opções de Desempenho e aplica o ajuste de melhor desempenho.",
+                              Icons.PALETTE_ROUNDED, "aparencia"),
                     ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                ),
-                ft.Container(
-                    content=lista_logs,
-                    bgcolor="#0f1120",
-                    border_radius=14,
-                    expand=True,
-                    border=ft.Border.all(1, "#2f3554"),
+                    spacing=14,
                 ),
             ],
-            spacing=14,
-            expand=True,
+            spacing=16,
+            scroll=ft.ScrollMode.AUTO,
         )
 
-    # --- Navegação Dinâmica com Transição Animada ---
-    conteudo_principal = ft.AnimatedSwitcher(
-        content=view_dashboard(),
-        transition=ft.AnimatedSwitcherTransition.FADE,
-        duration=220,
-        reverse_duration=150,
-        expand=True,
-    )
-
+    # ------------------------------------------------------------------
+    # Navegação
+    # ------------------------------------------------------------------
+    conteudo_principal = ft.Container(content=view_dashboard(), expand=True)
     botoes_menu = {}
+    mapa_views = {
+        "dashboard": view_dashboard,
+        "ativacao": view_ativacao,
+        "softwares": view_softwares,
+        "atualizar": view_atualizar,
+        "desempenho": view_desempenho,
+    }
 
     def navegar(chave: str):
         estado["aba_atual"] = chave
-        mapa_views = {
-            "dashboard": view_dashboard,
-            "ativacao": view_ativacao,
-            "softwares": view_softwares,
-            "atualizar": view_atualizar,
-            "desempenho": view_desempenho,
-            "logs": view_logs,
-        }
         conteudo_principal.content = mapa_views[chave]()
         for k, btn_container in botoes_menu.items():
             ativo = k == chave
-            btn_container.bgcolor = "#242a47" if ativo else "transparent"
+            btn_container.bgcolor = "#242a47" if ativo else None
             btn_container.border = ft.Border.only(left=ft.BorderSide(3, PRIMARY)) if ativo else None
+        if estado["console_expandido"]:
+            alternar_console()
         page.update()
+
+    def alternar_console(_=None):
+        estado["console_expandido"] = not estado["console_expandido"]
+        expandido = estado["console_expandido"]
+        conteudo_principal.visible = not expandido
+        painel_console.expand = expandido
+        console_container.height = None if expandido else 250
+        console_container.expand = expandido
+        btn_expandir.icon = Icons.CLOSE_FULLSCREEN_ROUNDED if expandido else Icons.OPEN_IN_FULL_ROUNDED
+        page.update()
+
+    btn_expandir.on_click = alternar_console
 
     def criar_item_menu(chave: str, rotulo: str, icone):
         ativo = estado["aba_atual"] == chave
         c = ft.Container(
-            content=ft.Row(
-                [
-                    ft.Icon(icone, color=PRIMARY if ativo else TEXT_MUTED, size=20),
-                    ft.Text(rotulo, size=14, color="#ffffff", weight=ft.FontWeight.W_500),
-                ],
-                spacing=12,
-            ),
+            content=ft.Row([ft.Icon(icone, color=PRIMARY if ativo else TEXT_MUTED, size=20),
+                            ft.Text(rotulo, size=14, color="#ffffff", weight=ft.FontWeight.W_500)], spacing=12),
             padding=ft.Padding.symmetric(horizontal=16, vertical=12),
             border_radius=10,
-            bgcolor="#242a47" if ativo else "transparent",
+            bgcolor="#242a47" if ativo else None,
             border=ft.Border.only(left=ft.BorderSide(3, PRIMARY)) if ativo else None,
             ink=True,
             on_click=lambda _: navegar(chave),
-            animate=ft.Animation(200, ft.AnimationCurve.EASE_OUT),
         )
         botoes_menu[chave] = c
         return c
+
+    status_global_txt = ft.Text("Sistema pronto", size=12, color=TEXT_MUTED)
 
     sidebar = ft.Container(
         content=ft.Column(
             [
                 ft.Container(
-                    content=ft.Row(
-                        [
-                            ft.Icon(Icons.BUILD_CIRCLE, color=PRIMARY, size=32),
-                            ft.Column(
-                                [
-                                    ft.Text("AutoTEC Plus", size=17, weight=ft.FontWeight.BOLD, color="#ffffff"),
-                                    ft.Text(f"v{app_cfg.get('version', '4.0.0')}", size=11, color=SECONDARY),
-                                ],
-                                spacing=0,
-                            ),
-                        ],
-                        spacing=10,
-                    ),
+                    content=ft.Row([ft.Icon(Icons.BUILD_CIRCLE, color=PRIMARY, size=32),
+                                    ft.Column([ft.Text(NOME_APP, size=17, weight=ft.FontWeight.BOLD, color="#ffffff"),
+                                               ft.Text(f"v{VERSAO}", size=11, color=SECONDARY)], spacing=0)], spacing=10),
                     padding=ft.Padding.only(left=12, right=12, top=16, bottom=20),
                 ),
                 criar_item_menu("dashboard", "Dashboard", Icons.DASHBOARD_ROUNDED),
@@ -795,13 +880,9 @@ def main(page: ft.Page):
                 criar_item_menu("softwares", "Softwares", Icons.APPS_ROUNDED),
                 criar_item_menu("atualizar", "Atualizar Sistema", Icons.SYSTEM_UPDATE_ALT),
                 criar_item_menu("desempenho", "Desempenho", Icons.SPEED_ROUNDED),
-                criar_item_menu("logs", "Logs ao Vivo", Icons.TERMINAL_ROUNDED),
                 ft.Container(expand=True),
                 ft.Divider(color="#2a304d"),
-                ft.Container(
-                    content=ft.Column([status_global_txt, barra_progresso_global], spacing=6),
-                    padding=10,
-                ),
+                ft.Container(content=status_global_txt, padding=10),
             ],
             spacing=6,
         ),
@@ -814,49 +895,76 @@ def main(page: ft.Page):
         ft.Row(
             [
                 sidebar,
-                ft.Container(content=conteudo_principal, expand=True, padding=24),
+                ft.Container(
+                    content=ft.Column([conteudo_principal, painel_progresso, painel_console], spacing=12, expand=True),
+                    expand=True,
+                    padding=20,
+                ),
             ],
             expand=True,
             spacing=0,
         )
     )
 
-    # --- Loop Assíncrono de Monitoramento em Tempo Real (Flet 1.x) ---
-    async def loop_monitoramento():
+    # Mesmas boas-vindas do modo Terminal
+    if backend is not None:
+        try:
+            backend.mostrar_banner()
+        except Exception:
+            pass
+    print(f"\x1b[90mInterface gráfica iniciada. Tudo o que aparece aqui é o mesmo conteúdo do modo Terminal.\x1b[0m")
+
+    # ------------------------------------------------------------------
+    # Atualização da tela em tempo real (console, progresso e métricas)
+    # ------------------------------------------------------------------
+    async def loop_interface():
         if psutil is not None:
             try:
-                psutil.cpu_percent(interval=None)  # Primeira leitura para calibrar
+                psutil.cpu_percent(interval=None)
             except Exception:
                 pass
-
-        adicionar_log(
-            f"Interface iniciada em {platform.system()} ({'Modo Completo' if IS_WINDOWS else 'Modo Preview Linux'}).",
-            "OK",
-        )
+        ultimo_metricas = 0.0
         while estado["ativo"]:
-            cpu, ram, ram_txt, disk, disk_txt = await asyncio.to_thread(obter_metricas_sistema)
-            cpu_val_txt.value = f"{cpu:.0f}%"
-            cpu_bar.value = min(1.0, max(0.0, cpu / 100.0))
-
-            ram_val_txt.value = f"{ram:.0f}%"
-            ram_sub_txt.value = ram_txt
-            ram_bar.value = min(1.0, max(0.0, ram / 100.0))
-
-            disk_val_txt.value = f"{disk:.0f}%"
-            disk_sub_txt.value = disk_txt
-            disk_bar.value = min(1.0, max(0.0, disk / 100.0))
-
+            mudou = False
             try:
-                page.update()
-            except Exception:
-                break
-            await asyncio.sleep(1.0)
+                mudou |= sincronizar_console()
+                mudou |= atualizar_painel_progresso()
+                rodando = execucao.acao_em_andamento()
+                novo_status = "Executando tarefa..." if rodando else "Sistema pronto"
+                if status_global_txt.value != novo_status:
+                    status_global_txt.value = novo_status
+                    mudou = True
+
+                agora = time.monotonic()
+                if agora - ultimo_metricas >= 1.0:
+                    ultimo_metricas = agora
+                    cpu, ram, ram_txt, disk, disk_txt = await asyncio.to_thread(obter_metricas_sistema)
+                    cpu_val_txt.value = f"{cpu:.0f}%"
+                    cpu_bar.value = min(1.0, max(0.0, cpu / 100.0))
+                    ram_val_txt.value = f"{ram:.0f}%"
+                    ram_sub_txt.value = ram_txt
+                    ram_bar.value = min(1.0, max(0.0, ram / 100.0))
+                    disk_val_txt.value = f"{disk:.0f}%"
+                    disk_sub_txt.value = disk_txt
+                    disk_bar.value = min(1.0, max(0.0, disk / 100.0))
+                    mudou = True
+
+                if mudou:
+                    page.update()
+            except Exception as exc:
+                if not estado["ativo"]:
+                    break
+                print(f"\x1b[31m✗ Erro ao atualizar a tela: {exc}\x1b[0m")
+                await asyncio.sleep(1.0)
+            await asyncio.sleep(0.15)
 
     def on_disconnect(_):
         estado["ativo"] = False
+        execucao.controle.pedir_cancelar()
+        execucao.registrar_manipulador_perguntas(None)
 
     page.on_disconnect = on_disconnect
-    page.run_task(loop_monitoramento)
+    page.run_task(loop_interface)
 
 
 def iniciar_interface():

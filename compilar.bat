@@ -14,7 +14,7 @@ if not exist "%PYTHON_EXE%" set "PYTHON_EXE=python"
 echo Instalando dependencias de compilacao...
 rem flet-cli e obrigatorio: e ele que embute o cliente grafico do Flet no .exe.
 rem Sem ele, o .exe tenta baixar o cliente na 1a execucao e fecha se estiver offline.
-"%PYTHON_EXE%" -m pip install --upgrade pyinstaller "flet==1.1.4" "flet-desktop==1.1.4" "flet-cli==1.1.4" psutil colorama requests tqdm pyautogui pywinauto winshell elevate
+"%PYTHON_EXE%" -m pip install --upgrade pyinstaller "flet==1.1.4" "flet-desktop==1.1.4" "flet-cli==1.1.4" psutil colorama requests pyautogui pywinauto winshell elevate
 if errorlevel 1 goto erro
 
 echo.

@@ -15,7 +15,7 @@ if (-not (Test-Path $pythonExe)) { $pythonExe = "python" }
 Write-Host "Instalando dependências de compilação..."
 # flet-cli é obrigatório: é ele que embute o cliente gráfico do Flet no .exe.
 # Sem ele, o .exe tenta baixar o cliente na 1ª execução e fecha se estiver offline.
-& $pythonExe -m pip install --upgrade pyinstaller "flet==1.1.4" "flet-desktop==1.1.4" "flet-cli==1.1.4" psutil colorama requests tqdm pyautogui pywinauto winshell elevate
+& $pythonExe -m pip install --upgrade pyinstaller "flet==1.1.4" "flet-desktop==1.1.4" "flet-cli==1.1.4" psutil colorama requests pyautogui pywinauto winshell elevate
 if ($LASTEXITCODE -ne 0) {
     Write-Host "✗ Falha ao instalar as dependências." -ForegroundColor Red
     Read-Host "Pressione Enter para continuar"

@@ -8,6 +8,7 @@ import sys
 import traceback
 
 from utils import pausar_console, registrar_erro_em_arquivo
+from versao import TITULO_COMPLETO
 
 IS_WINDOWS = platform.system() == "Windows"
 IS_FROZEN = getattr(sys, "frozen", False)
@@ -84,7 +85,7 @@ def abrir_modal_selecao() -> str:
 
     def launcher_page(page: ft.Page):
         escolha["janela_abriu"] = True
-        page.title = "AutoTEC Plus v4.0 - Modo de Inicialização"
+        page.title = f"{TITULO_COMPLETO} - Modo de Inicialização"
         page.theme_mode = ft.ThemeMode.DARK
         page.bgcolor = "#121324"
         page.vertical_alignment = ft.MainAxisAlignment.CENTER
@@ -152,7 +153,7 @@ def abrir_modal_selecao() -> str:
                         alignment=ft.MainAxisAlignment.CENTER,
                         spacing=6,
                     ),
-                    ft.Text("AutoTEC Plus v4.0", size=26, weight=ft.FontWeight.BOLD, color="#ffffff"),
+                    ft.Text(TITULO_COMPLETO, size=26, weight=ft.FontWeight.BOLD, color="#ffffff"),
                     ft.Text(
                         "Escolha como deseja iniciar o sistema:",
                         size=13,
