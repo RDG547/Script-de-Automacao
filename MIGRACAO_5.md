@@ -1,17 +1,17 @@
-# AutoTEC Plus 5.0.0 — implementação em validação
+# AutoTEC Plus 5.0.1 — arquivo único por linguagem
 
-Quatro edições: Python/Flet, C#/Avalonia, C++/Qt, Rust/Slint. As três edições nativas usam o mesmo executável autotec-engine escrito em Rust, com adaptadores PowerShell/Bash para operações do SO. Não dependem de Python; não são três reescritas independentes do motor. Todos os pacotes nativos precisam conter o motor ao lado da interface.
+Quatro edições: Python/Flet, C#/Avalonia, C++/Qt, Rust/Slint. As três edições nativas usam o mesmo executável autotec-engine escrito em Rust, com adaptadores PowerShell/Bash para operações do SO. Não dependem de Python; não são três reescritas independentes do motor. Na 5.0.1 cada download é um único arquivo — .exe compilado no Windows e .AppImage no Linux, sem .zip — com o mesmo nome e ícone da versão Python, mudando só o sufixo final do nome do arquivo para identificar a linguagem; o motor vai embutido no executável.
 
 - Perfis explícitos, sugestão baseada em CPU/RAM, seleção do usuário.
-- Windows: etapas 2–4 concorrentes, atualização instala após fila de aplicativos; Chrome MSI e Firefox EXE podem sobrepor-se; gerenciadores ficam serializados.
+- Windows: etapas 2-4 concorrentes, atualização instala após fila de aplicativos; Chrome MSI e Firefox EXE podem sobrepor-se; gerenciadores ficam serializados.
 - Opcionais e drivers: busca via Windows Update; habilita recebimento de opcionais (SetAllowOptionalContent=2) em edições compatíveis de dispositivos não gerenciados, se não houver política configurada. Não ignora políticas existentes ou atualizações ocultas.
 - Licenças nativas: ativação oficial da licença instalada. Office nativo usa Winget Microsoft.Office ou instalador autorizado, não necessariamente a edição 2019 existente no Python.
 - Atalhos: deduplicação por executável conhecido, atalhos com argumentos preservados. Windows Update permanece habilitado.
-- Cancelamento e pulo: em ações completas, pulo interrompe o grupo/etapa atual e segue para a próxima etapa; em ações unitárias, pulo encerra a operação. Cancelar interrompe toda a ação.
+- Cancelamento e pulo: em ações completas, pulo encerra a operação. Cancelar interrompe toda a ação.
 - Linux: gerenciador disponível; Office equivalente LibreOffice. Funções de licença/serviços/aparência do Windows não são suportadas no Linux.
 - As interfaces Windows solicitam elevação pela caixa de diálogo UAC; no Linux execute como root em uma sessão apropriada. Linux Qt requer bibliotecas Qt6 instaladas.
 - Os builds nativos são de desenvolvimento até validar visualmente em Windows/Linux, verificar instalações reais, atualizações, atalhos e aparência. Smoke tests não demonstram equivalência completa.
-- A release estável 5.0.0 não deve ser publicada antes de confirmar os quatro builds e a equivalência funcional. Não há benchmark real ainda.
+- A release 5.0.1 é publicada automaticamente pelo workflow somente depois que os quatro builds e os smoke tests passam. Não há benchmark real ainda.
 
 O workflow de release por tag chama o workflow nativo e verifica os oito pacotes (quatro linguagens × dois sistemas). Se algum build ou arquivo estiver ausente, a publicação não ocorre. Cada nova execução nas interfaces nativas exige uma seleção de modo.
 
