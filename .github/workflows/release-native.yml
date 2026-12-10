@@ -9,6 +9,9 @@ on:
   workflow_call:
 permissions:
   contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   native:
     strategy:
@@ -19,6 +22,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            native/engine -> target
+            native/rust -> target
+          cache-on-failure: true
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
