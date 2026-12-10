@@ -38,7 +38,7 @@ class Dashboard:public QWidget{
         else log->appendPlainText(line);
     }
     void consume(){buffer+=process->readAllStandardOutput();int p;while((p=buffer.indexOf('\n'))>=0){append(QString::fromUtf8(buffer.left(p)).trimmed());buffer.remove(0,p+1);}}
-    void send(const QString& cmd){if(process->state()==QProcess::Running){process->write((cmd+"\n").toUtf8());process->flush();}}
+    void send(const QString& cmd){if(process->state()==QProcess::Running){process->write((cmd+"\n").toUtf8());}}
     void openTerminal(){
 #ifdef Q_OS_WIN
         QProcess::startDetached(enginePath(),{"--terminal"});
