@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(AutoTEC VERSION 5.0.0 LANGUAGES CXX)
+project(AutoTEC VERSION 5.0.1 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
 qt_add_executable(AutoTEC-Cpp main.cpp)
