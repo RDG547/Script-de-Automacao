@@ -77,6 +77,64 @@ def pausar_console(mensagem: str = "\nPressione Enter para fechar...") -> None:
         pass
 
 
+def desativar_edicao_rapida() -> None:
+    """
+    Desliga o "Modo de Edição Rápida" do console do Windows.
+
+    Com ele ligado, um clique (ou seleção sem querer) dentro da janela do CMD
+    congela o programa até alguém apertar Enter: parecia que a instalação do
+    Office (e de outros programas) tinha travado.
+    """
+    if not IS_WINDOWS:
+        return
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        entrada = kernel32.GetStdHandle(-10)  # STD_INPUT_HANDLE
+        modo = ctypes.c_uint32()
+        if kernel32.GetConsoleMode(entrada, ctypes.byref(modo)):
+            ENABLE_QUICK_EDIT_MODE = 0x0040
+            ENABLE_EXTENDED_FLAGS = 0x0080
+            kernel32.SetConsoleMode(entrada, (modo.value | ENABLE_EXTENDED_FLAGS) & ~ENABLE_QUICK_EDIT_MODE)
+    except Exception:
+        pass
+
+
+def descartar_teclas_pendentes() -> None:
+    """
+    Descarta teclas digitadas durante a ação (P, ESC, Enter...), para que não
+    sejam lidas como resposta do menu.
+    """
+    try:
+        if sys.stdin is None or not sys.stdin.isatty():
+            return
+        if IS_WINDOWS:
+            import msvcrt
+            while msvcrt.kbhit():
+                msvcrt.getwch()
+        else:
+            import termios
+            termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+    except Exception:
+        pass
+
+
+def restaurar_bibliotecas_do_sistema() -> None:
+    """
+    No Linux, o executável empacotado (PyInstaller/AppImage) aponta o
+    LD_LIBRARY_PATH para as bibliotecas que vêm dentro dele. Programas externos
+    (a janela gráfica do Flet, apt-get, wget...) herdavam essas versões e
+    falhavam ao abrir. Volta ao LD_LIBRARY_PATH original do sistema.
+    """
+    if IS_WINDOWS or not IS_FROZEN:
+        return
+    original = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+    if original:
+        os.environ["LD_LIBRARY_PATH"] = original
+    else:
+        os.environ.pop("LD_LIBRARY_PATH", None)
+
+
 def limpar_tela():
     """Limpa a tela do terminal para evitar sobreposição de texto."""
     os.system('cls' if os.name == 'nt' else 'clear')

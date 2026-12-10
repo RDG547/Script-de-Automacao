@@ -23,6 +23,9 @@ pub struct Opcoes {
 }
 
 pub const MOSTRAR: Opcoes = Opcoes { mostrar: true, porcentagem: false };
+/// Saída do programa escondida (vai só para o log); a porcentagem continua
+/// andando e o detalhe da etapa fica o que o chamador definiu.
+pub const OCULTO_COM_PCT: Opcoes = Opcoes { mostrar: false, porcentagem: true };
 pub const MOSTRAR_COM_PCT: Opcoes = Opcoes { mostrar: true, porcentagem: true };
 #[cfg_attr(not(windows), allow(dead_code))]
 pub const SILENCIOSO: Opcoes = Opcoes { mostrar: false, porcentagem: false };
@@ -198,11 +201,24 @@ pub fn rodar_com_espera(
                 progresso::atividade();
                 if transitoria {
                     let t = linha.trim();
-                    let detalhe: String = t.chars().rev().take(90).collect::<Vec<_>>().into_iter().rev().collect();
                     let fr = if opcoes.porcentagem { porcentagem_da_linha(t) } else { None };
-                    progresso::atualizar(fr, Some(&detalhe));
-                } else if !ao_ler_linha(&linha) && opcoes.mostrar {
-                    console::imprimir(&format!("{CINZA}   │ {linha}{RESET}"));
+                    if opcoes.mostrar {
+                        let detalhe: String = t.chars().rev().take(90).collect::<Vec<_>>().into_iter().rev().collect();
+                        progresso::atualizar(fr, Some(&detalhe));
+                    } else if fr.is_some() {
+                        progresso::atualizar(fr, None);
+                    }
+                } else if !ao_ler_linha(&linha) {
+                    if opcoes.mostrar {
+                        console::imprimir(&format!("{CINZA}   │ {linha}{RESET}"));
+                    } else {
+                        if opcoes.porcentagem {
+                            if let Some(fr) = porcentagem_da_linha(linha.trim()) {
+                                progresso::atualizar(Some(fr), None);
+                            }
+                        }
+                        console::depurar(&linha);
+                    }
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}

@@ -1,4 +1,4 @@
-// AutoTEC Plus v5.1.1 — versão C++ (interface Qt).
+// AutoTEC Plus v5.1.2 — versão C++ (interface Qt).
 //
 // A interface tem o mesmo visual da versão Python/Flet. Todo o trabalho é
 // feito pelo motor nativo (autotec-engine, ao lado deste executável): no modo
@@ -14,7 +14,7 @@
 #include <unistd.h>
 #endif
 
-static const char* VERSAO = "5.1.1";
+static const char* VERSAO = "5.1.2";
 static const bool WINDOWS =
 #ifdef Q_OS_WIN
     true;
@@ -94,7 +94,7 @@ public:
 
     Inicio() {
         setWindowTitle(QString("AutoTEC Plus v%1 - Modo de Inicialização").arg(VERSAO));
-        setWindowIcon(QIcon(":/app_icon.png"));
+        setWindowIcon(QIcon(":/icone.png"));
         setFixedSize(520, 340);
         setAutoFillBackground(true);
         QPalette pal = palette();
@@ -223,7 +223,7 @@ class Painel : public QWidget {
 public:
     Painel() {
         setWindowTitle(QString("AutoTEC Plus v%1 - Automação Multiplataforma").arg(VERSAO));
-        setWindowIcon(QIcon(":/app_icon.png"));
+        setWindowIcon(QIcon(":/icone.png"));
         resize(1200, 820);
         setMinimumSize(900, 620);
         setAutoFillBackground(true);
@@ -263,11 +263,12 @@ public:
         paginas[3] = paginaAtualizar();
         paginas[4] = paginaDesempenho();
         for (auto* p : paginas) areaRolagem->addWidget(p);
+        // Barra de progresso na mesma rolagem, logo acima do Console
+        areaRolagem->addWidget(painelProgresso = montarProgresso());
         areaRolagem->addWidget(consoleCartao = montarConsole());
         areaRolagem->addStretch();
         rolagem->setWidget(interno);
         conteudo->addWidget(rolagem, 1);
-        conteudo->addWidget(painelProgresso = montarProgresso());
         raiz->addLayout(conteudo, 1);
 
         montarCamadas();
@@ -355,7 +356,11 @@ private:
         auto* ll = new QHBoxLayout(logo);
         ll->setContentsMargins(12, 16, 12, 20);
         ll->setSpacing(10);
-        ll->addWidget(icone(Ic::BuildCircle, 32, Tema::Primaria));
+        auto* marca = new QLabel;
+        marca->setPixmap(QIcon(":/icone.png").pixmap(34, 34));
+        marca->setFixedSize(34, 34);
+        marca->setStyleSheet("background:transparent;");
+        ll->addWidget(marca);
         auto* nomes = new QVBoxLayout;
         nomes->setSpacing(0);
         nomes->addWidget(rotulo("AutoTEC Plus", 17, Qt::white, QFont::Bold));
@@ -487,8 +492,7 @@ private:
         auto* topo = new QWidget;
         auto* tl = new QHBoxLayout(topo);
         tl->setContentsMargins(0, 0, 0, 0);
-        tl->addWidget(cabecalho("Instalação de Softwares", WINDOWS ? "Os mesmos programas do modo Terminal (Winget → Chocolatey → instalador oficial)."
-                                                                    : "Os mesmos programas do modo Terminal (gerenciador de pacotes do Linux)."), 1);
+        tl->addWidget(cabecalho("Instalação de Softwares", "Os mesmos programas do modo Terminal."), 1);
         tl->addWidget(linhaH(8, {marcar, limpar}, false), 0, Qt::AlignTop);
 
         auto* grade = new QWidget;
@@ -681,7 +685,8 @@ private:
     void alternarConsole() {
         consoleExpandido = !consoleExpandido;
         for (int k = 0; k < 5; k++) paginas[k]->setVisible(!consoleExpandido && k == paginaAtualIdx);
-        consoleCartao->setFixedHeight(consoleExpandido ? qMax(320, rolagem->viewport()->height() - 4) : 392);
+        int progresso = painelProgresso->isVisible() ? painelProgresso->height() + 16 : 0;
+        consoleCartao->setFixedHeight(consoleExpandido ? qMax(320, rolagem->viewport()->height() - 4 - progresso) : 392);
         botaoExpandir->setText(consoleExpandido ? Ic::CloseFull : Ic::OpenFull);
         rolagem->verticalScrollBar()->setValue(0);
         console->verticalScrollBar()->setValue(console->verticalScrollBar()->maximum());
@@ -966,6 +971,42 @@ private:
 
 };
 
+#ifndef Q_OS_WIN
+/// Linux: reabre como root pelo pkexec (igual à versão Python). No AppImage o
+/// root não enxerga a montagem FUSE do usuário: reabre o próprio .AppImage
+/// extraindo para a pasta temporária.
+static bool reabrirComoRoot(const QStringList& argumentos, int& codigo) {
+    QString programa = QStandardPaths::findExecutable("pkexec");
+    bool sudo = programa.isEmpty();
+    if (sudo) programa = QStandardPaths::findExecutable("sudo");
+    if (programa.isEmpty()) return false;
+    const QString appimage = qEnvironmentVariable("APPIMAGE");
+    const bool ehAppImage = !appimage.isEmpty() && QFileInfo(appimage).isFile();
+    char caminho[4096] = {0};
+    ssize_t n = readlink("/proc/self/exe", caminho, sizeof(caminho) - 1);
+    const QString exe = ehAppImage ? appimage : QString::fromLocal8Bit(caminho, n > 0 ? int(n) : 0);
+    QStringList args;
+    if (sudo) args << "--";
+    args << "env";
+    const QString casa = qEnvironmentVariable("HOME");
+    args << "DISPLAY=" + qEnvironmentVariable("DISPLAY", ":0");
+    args << "XAUTHORITY=" + qEnvironmentVariable("XAUTHORITY", casa + "/.Xauthority");
+    args << "GDK_BACKEND=x11" << "NO_AT_BRIDGE=1" << "AUTOTEC_SEM_ELEVAR=1";
+    for (const char* v : {"LANG", "LC_ALL", "TERM", "COLORTERM"})
+        if (qEnvironmentVariableIsSet(v)) args << QString("%1=%2").arg(v, qEnvironmentVariable(v));
+    if (ehAppImage) args << "APPIMAGE_EXTRACT_AND_RUN=1";
+    args << exe << argumentos;
+    QProcess p;
+    p.setProcessChannelMode(QProcess::ForwardedChannels);
+    p.setInputChannelMode(QProcess::ForwardedInputChannel);
+    p.start(programa, args);
+    if (!p.waitForStarted()) return false;
+    p.waitForFinished(-1);
+    codigo = p.exitCode();
+    return true;
+}
+#endif
+
 int main(int argc, char** argv) {
     QStringList argumentos;
     for (int i = 1; i < argc; i++) argumentos << QString::fromLocal8Bit(argv[i]);
@@ -979,6 +1020,12 @@ int main(int argc, char** argv) {
         auto r = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"runas", exe, params.c_str(), nullptr, SW_SHOW));
         return r > 32 ? 0 : 1;
     }
+#else
+    if (geteuid() != 0 && qEnvironmentVariableIsEmpty("AUTOTEC_SEM_ELEVAR")) {
+        int codigo = 0;
+        QCoreApplication elevacao(argc, argv);
+        if (reabrirComoRoot(argumentos, codigo)) return codigo;
+    }
 #endif
     if (argumentos.contains("--terminal")) {
         // Sem janela: funciona até sem tela gráfica (SSH, TTY)
@@ -988,7 +1035,7 @@ int main(int argc, char** argv) {
     QApplication a(argc, argv);
     QFontDatabase::addApplicationFont(":/fontes/AutoTEC-Icons.ttf");
     Tema::familiaMono = WINDOWS ? "Consolas" : "DejaVu Sans Mono";
-    a.setWindowIcon(QIcon(":/app_icon.png"));
+    a.setWindowIcon(QIcon(":/icone.png"));
     a.setStyle(QStyleFactory::create("Fusion"));
 
     bool terminal = false;
@@ -997,7 +1044,7 @@ int main(int argc, char** argv) {
     auto abrirPainel = [&] {
         painel = new Painel;
         painel->setAttribute(Qt::WA_DeleteOnClose);
-        painel->show();
+        painel->showMaximized();  // Já abre maximizada (como a versão Python)
     };
     if (a.arguments().contains("--gui")) {
         abrirPainel();

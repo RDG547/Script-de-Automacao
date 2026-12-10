@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AutoTEC-CSharp</AssemblyName>
     <RootNamespace>AutoTEC</RootNamespace>
-    <Version>5.1.1</Version>
+    <Version>5.1.2</Version>
     <ApplicationIcon>..\..\icon.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
@@ -21,6 +21,6 @@
   <ItemGroup>
     <EmbeddedResource Include="autotec-engine.bin" LogicalName="autotec-engine.bin" />
     <AvaloniaResource Include="..\..\recursos\fontes\AutoTEC-Icons.ttf" Link="Assets\AutoTEC-Icons.ttf" />
-    <AvaloniaResource Include="..\..\recursos\app_icon.png" Link="Assets\app_icon.png" />
+    <AvaloniaResource Include="..\..\recursos\icone.png" Link="Assets\icone.png" />
   </ItemGroup>
 </Project>

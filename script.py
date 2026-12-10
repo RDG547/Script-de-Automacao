@@ -66,6 +66,8 @@ else:
 
 # Importar funções utilitárias do utils.py
 from utils import (
+    descartar_teclas_pendentes,
+    desativar_edicao_rapida,
     executar_comando_powershell,
     obter_pasta_logs,
     pausar_console,
@@ -201,11 +203,17 @@ class ColoredConsoleHandler(logging.StreamHandler):
         except Exception:
             self.handleError(record)
 
+def _somente_mensagens_do_programa(record):
+    """Bibliotecas (Flet, urllib3...) só aparecem a partir de aviso."""
+    return record.name == "root" or record.levelno >= logging.WARNING or bool(os.getenv("FLET_LOG_LEVEL"))
+
+
 def configurar_logging():
     """Configura o sistema de logging com suporte a cores."""
     logger = logging.getLogger()
     if not logger.handlers:
-        logger.setLevel(logging.INFO)
+        # DEBUG chega só ao arquivo; o console mostra a partir de INFO.
+        logger.setLevel(logging.DEBUG)
 
         # O arquivo de log vai para uma pasta gravável (ao lado do .exe ou na
         # pasta temporária) e em UTF-8: no Windows o padrão é cp1252, que não
@@ -215,6 +223,7 @@ def configurar_logging():
             caminho_log = os.path.join(obter_pasta_logs(), 'meu_script.log')
             file_handler = logging.FileHandler(caminho_log, mode='w', encoding='utf-8')
             file_handler.setLevel(logging.DEBUG)  # Logs detalhados no arquivo
+            file_handler.addFilter(_somente_mensagens_do_programa)
             file_handler.setFormatter(logging.Formatter(
                 '%(asctime)s - %(levelname)s - %(message)s', datefmt='%d/%m/%Y %H:%M:%S'))
             logger.addHandler(file_handler)
@@ -223,12 +232,14 @@ def configurar_logging():
 
         console_handler = ColoredConsoleHandler()  # Handler customizado com cores
         console_handler.setLevel(logging.INFO)  # Logs simplificados no terminal
+        console_handler.addFilter(_somente_mensagens_do_programa)
         logger.addHandler(console_handler)
 
         # Mensagens internas das bibliotecas só a partir de aviso, para não
         # poluir o console (FLET_LOG_LEVEL continua funcionando para depurar).
         if not os.getenv("FLET_LOG_LEVEL"):
-            for nome in ("flet", "flet_desktop", "comtypes", "urllib3"):
+            for nome in ("flet", "flet_desktop", "comtypes", "urllib3", "asyncio", "httpx",
+                         "httpcore", "websockets", "PIL", "charset_normalizer"):
                 logging.getLogger(nome).setLevel(logging.WARNING)
     return logger
 
@@ -365,12 +376,12 @@ def ativar_via_massgrave(modo="HWID"):
       - 'OnlineKMS': Ativação KMS online (Windows/Office)
     """
     if not IS_WINDOWS:
-        logging.warning("Massgrave (MAS) só pode ser executado no Windows.")
+        logging.debug("Massgrave (MAS) só pode ser executado no Windows.")
         print(f"{Fore.YELLOW}⚠ Massgrave (MAS) disponível apenas no Windows.{Style.RESET_ALL}")
         return False
 
     try:
-        logging.info(f"Iniciando ativação via Massgrave (MAS) - Modo: /{modo}...")
+        logging.debug(f"Iniciando ativação via Massgrave (MAS) - Modo: /{modo}...")
         print(f"{Fore.CYAN}➤ Tentando ativação via Massgrave (MAS /{modo})...{Style.RESET_ALL}")
 
         # Comando oficial MAS em modo não-interativo (unattended)
@@ -391,7 +402,7 @@ def ativar_via_massgrave(modo="HWID"):
         )
 
         if resultado.returncode == 0:
-            logging.info(f"Massgrave (/{modo}) executado com sucesso.")
+            logging.debug(f"Massgrave (/{modo}) executado com sucesso.")
             print(f"{Fore.GREEN}✓ Massgrave (/{modo}) executado com sucesso!{Style.RESET_ALL}")
             return True
         else:
@@ -416,7 +427,7 @@ def ativar_office():
 
         if not ospp_path:
             erro_msg = "Não foi possível localizar o arquivo ospp.vbs. O Microsoft Office pode não estar instalado corretamente."
-            logging.error(f"Erro: {erro_msg}")
+            logging.debug(f"Erro: {erro_msg}")
             print(f"Erro: {erro_msg}")
             return False
 
@@ -427,7 +438,7 @@ def ativar_office():
         # Executar verificação inicial para ver se já está ativado
         resultado_verificacao = subprocess.run(verificar_cmd, capture_output=True, text=True, shell=True)
         if "LICENSE STATUS:  ---LICENSED---" in resultado_verificacao.stdout.upper() or "STATUS DA LICENÇA:  ---LICENCIADO---" in resultado_verificacao.stdout.upper():
-            logging.info("O pacote Office já está ativado.")
+            logging.debug("O pacote Office já está ativado.")
             print(f"{Fore.GREEN}✓ O pacote Office já está ativado.{Style.RESET_ALL}")
             return True
 
@@ -490,27 +501,27 @@ def ativar_office():
         resultado_final = subprocess.run(verificar_cmd, capture_output=True, text=True, shell=True)
 
         if "LICENSE STATUS:  ---LICENSED---" in resultado_final.stdout.upper() or "STATUS DA LICENÇA:  ---LICENCIADO---" in resultado_final.stdout.upper():
-            logging.info("Ativação do pacote Office confirmada com sucesso!")
+            logging.debug("Ativação do pacote Office confirmada com sucesso!")
             print(f"{Fore.GREEN}✓ Ativação do pacote Office concluída com sucesso!{Style.RESET_ALL}")
             return True
         else:
             if servidor_sucesso:
-                logging.info("O servidor KMS relatou sucesso, mas a verificação final não confirma a ativação.")
+                logging.debug("O servidor KMS relatou sucesso, mas a verificação final não confirma a ativação.")
                 print(f"{Fore.YELLOW}⚠ Ativação do pacote Office parcialmente concluída. Pode ser necessário reiniciar o sistema.{Style.RESET_ALL}")
             else:
-                logging.warning("KMS padrão falhou para o Office. Tentando Massgrave (MAS /Ohook)...")
+                logging.debug("KMS padrão falhou para o Office. Tentando Massgrave (MAS /Ohook)...")
                 print(f"{Fore.YELLOW}⚠ KMS padrão falhou. Tentando método alternativo (Massgrave /Ohook)...{Style.RESET_ALL}")
                 if ativar_via_massgrave("Ohook"):
                     return True
                 logging.warning("MAS /Ohook falhou. Tentando Massgrave (/OnlineKMS)...")
                 if ativar_via_massgrave("OnlineKMS"):
                     return True
-                logging.warning("Não foi possível ativar o pacote Office com nenhum método disponível.")
+                logging.debug("Não foi possível ativar o pacote Office com nenhum método disponível.")
                 print(f"{Fore.RED}✗ Não foi possível ativar o pacote Office com os métodos disponíveis.{Style.RESET_ALL}")
             return False
 
     except Exception as e:
-        logging.error(f"Erro ao ativar pacote Office: {e}")
+        logging.debug(f"Erro ao ativar pacote Office: {e}")
         print(f"{Fore.RED}✗ Erro ao ativar pacote Office: {e}{Style.RESET_ALL}")
         return False
 
@@ -532,12 +543,11 @@ class AtivadorWindows:
         if resultado and resultado.stdout:
             saida = resultado.stdout.replace('Æ', 'ç').replace('‡', 'ç').replace('ä', 'á').replace('ˆ', 'ê')
             if "Status da Licença: Licenciado" in saida or "License Status: Licensed" in saida:
-                logging.info("Windows já está ativado.")
-                print(f"{Fore.GREEN}✓ Windows já está ativado.{Style.RESET_ALL}")
+                logging.debug("Windows já está ativado.")
                 return True
 
-        logging.info("Windows não está ativado.")
-        print(f"{Fore.YELLOW}! Windows não está ativado.{Style.RESET_ALL}")
+        # Só verifica: quem chama mostra o resultado uma única vez no console.
+        logging.debug("Windows não está ativado.")
         return False
 
     @staticmethod
@@ -584,7 +594,7 @@ class AtivadorWindows:
             executar_e_logar([CAMINHO_CSCRIPT, "//Nologo", CAMINHO_SLMGR, "/ipk", chave_produto], "Erro ao instalar chave de produto")
 
             for servidor in servidores_kms:
-                logging.info(f"Tentando ativação KMS com servidor: {servidor}")
+                logging.debug(f"Tentando ativação KMS com servidor: {servidor}")
                 print(f"{Fore.CYAN}➤ Tentando KMS ({servidor})...{Style.RESET_ALL}")
                 executar_e_logar([CAMINHO_CSCRIPT, "//Nologo", CAMINHO_SLMGR, "/skms", servidor], f"Erro ao configurar servidor KMS {servidor}")
                 executar_e_logar([CAMINHO_CSCRIPT, "//Nologo", CAMINHO_SLMGR, "/ato"], f"Erro ao ativar Windows via {servidor}")
@@ -602,23 +612,23 @@ class AtivadorWindows:
     @staticmethod
     def verificar_e_ativar_windows():
         """Verifica a ativação do Windows e tenta ativar se não estiver ativado."""
-        logging.info("Verificando ativação do Windows...")
+        logging.debug("Verificando ativação do Windows...")
         print(f"{Fore.CYAN}Verificando status de ativação do Windows...{Style.RESET_ALL}")
 
         if AtivadorWindows.verificar_ativacao_do_windows():
-            # A mensagem já é exibida dentro da função verificar_ativacao_do_windows
-            pass
+            print(f"{Fore.GREEN}✓ Windows já está ativado.{Style.RESET_ALL}")
         else:
-            logging.info("Ativando o Windows...")
+            print(f"{Fore.YELLOW}! Windows não está ativado.{Style.RESET_ALL}")
+            logging.debug("Ativando o Windows...")
             print(f"{Fore.CYAN}Iniciando processo de ativação...{Style.RESET_ALL}")
             AtivadorWindows.ativar_windows()
 
             # Verificar novamente após tentar ativar
             if AtivadorWindows.verificar_ativacao_do_windows():
-                logging.info("Windows ativado com sucesso.")
+                logging.debug("Windows ativado com sucesso.")
                 print(f"{Fore.GREEN}✓ Windows ativado com sucesso!{Style.RESET_ALL}")
             else:
-                logging.error("Falha ao ativar o Windows.")
+                logging.debug("Falha ao ativar o Windows.")
                 print(f"{Fore.RED}✗ Não foi possível ativar o Windows. Verifique o log para mais detalhes.{Style.RESET_ALL}")
 
 # Dicionário de configuração de software
@@ -758,7 +768,7 @@ class InstaladorSoftware:
         if not IS_WINDOWS:
             return InstaladorSoftware.detectar_gerenciador_linux() is not None
         if os.path.exists(CAMINHO_CHOCOLATEY) or shutil.which(GERENCIADOR_DE_PACOTES_CHOCOLATEY):
-            logging.info("Chocolatey já está instalado.")
+            logging.debug("Chocolatey já está instalado.")
             return True
         return InstaladorSoftware.instalar_chocolatey()
 
@@ -766,8 +776,8 @@ class InstaladorSoftware:
     def instalar_chocolatey():
         """Instala o Chocolatey pelo script oficial (com TLS 1.2) e atualiza o PATH."""
         global CAMINHO_CHOCOLATEY
-        logging.info("Instalando o Chocolatey (gerenciador de pacotes)...")
-        progresso.atualizar(detalhe="Instalando o Chocolatey")
+        logging.info("Preparando o instalador de programas...")
+        progresso.atualizar(detalhe="Preparando o instalador de programas")
         script = (
             "Set-ExecutionPolicy Bypass -Scope Process -Force; "
             "[System.Net.ServicePointManager]::SecurityProtocol = "
@@ -778,13 +788,14 @@ class InstaladorSoftware:
             resultado = rodar(
                 ["powershell.exe", "-NoProfile", "-NonInteractive", "-InputFormat", "None",
                  "-ExecutionPolicy", "Bypass", "-Command", script],
-                mostrar_saida=True, timeout=900,
+                ao_ler_linha=lambda linha: logging.debug(f"[preparo] {linha}"),
+                detalhe_fixo="Preparando o instalador de programas", timeout=900,
             )
         except subprocess.TimeoutExpired:
-            logging.error("Tempo esgotado ao instalar o Chocolatey.")
+            logging.error("Tempo esgotado ao preparar o instalador de programas.")
             return False
         except OSError as e:
-            logging.error(f"Erro ao instalar o Chocolatey: {e}")
+            logging.error(f"Erro ao preparar o instalador de programas: {e}")
             return False
 
         pasta_bin = r"C:\ProgramData\chocolatey\bin"
@@ -793,9 +804,10 @@ class InstaladorSoftware:
         CAMINHO_CHOCOLATEY = shutil.which("choco") or os.path.join(pasta_bin, "choco.exe")
 
         if resultado.returncode == 0 and os.path.exists(CAMINHO_CHOCOLATEY):
-            logging.info("Chocolatey instalado com sucesso.")
+            logging.debug("Chocolatey instalado com sucesso.")
             return True
-        logging.error(f"Erro ao instalar Chocolatey (código {resultado.returncode}).")
+        logging.debug(f"Erro ao instalar Chocolatey (código {resultado.returncode}).")
+        logging.warning("Não foi possível preparar o instalador de programas; usando outros métodos.")
         return False
 
     @staticmethod
@@ -858,18 +870,20 @@ class InstaladorSoftware:
 
         cmd = opcoes.get(pm) or opcoes.get("flatpak")
         if not cmd:
-            logging.warning(f"Sem comando compatível com {pm} para {nome_do_software}.")
+            logging.warning(f"{nome_do_software} não está disponível para instalação automática nesta distribuição.")
             return False
 
         if nome_do_software == "Microsoft Office":
             logging.info("No Linux, o equivalente instalado é o LibreOffice.")
-        logging.info(f"Instalando {nome_do_software} via {pm}...")
+        logging.info(f"Instalando {nome_do_software}...")
         env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
-        res = rodar(cmd, mostrar_saida=True, env=env, porcentagem_da_saida=True)
+        res = rodar(cmd, env=env, porcentagem_da_saida=True, detalhe_fixo=f"Instalando {nome_do_software}",
+                    ao_ler_linha=lambda linha: logging.debug(f"[{nome_do_software}] {linha}"))
         if res.returncode == 0:
             logging.info(f"{nome_do_software} instalado com sucesso.")
             return True
-        logging.error(f"Erro ao instalar {nome_do_software} (código {res.returncode}).")
+        logging.debug(f"{pm} terminou com código {res.returncode} instalando {nome_do_software}.")
+        logging.error(f"Não foi possível instalar {nome_do_software}.")
         return False
 
     @staticmethod
@@ -908,16 +922,15 @@ class InstaladorSoftware:
                 return False
         choco = CAMINHO_CHOCOLATEY if os.path.exists(CAMINHO_CHOCOLATEY) else "choco"
         comando = [choco, 'install', '-y', '--ignore-detected-reboot'] + config['choco']
-        if config.get('demorado'):
-            print(f"{Fore.YELLOW}  » {nome_do_software} é grande (vários GB) e pode levar bastante tempo.{Style.RESET_ALL}")
-        logging.info(f"Instalando {nome_do_software} via Chocolatey...")
-        progresso.atualizar(fracao=0.0, detalhe="Chocolatey")
-        resultado = rodar(comando, mostrar_saida=True, porcentagem_da_saida=True)
+        logging.debug(f"Instalando {nome_do_software} via Chocolatey...")
+        progresso.atualizar(fracao=0.0, detalhe=f"Instalando {nome_do_software}")
+        resultado = rodar(comando, porcentagem_da_saida=True, detalhe_fixo=f"Instalando {nome_do_software}",
+                          ao_ler_linha=lambda linha: logging.debug(f"[{nome_do_software}] {linha}"))
         if resultado.returncode in CODIGOS_SUCESSO_INSTALACAO:
             if resultado.returncode != 0:
-                logging.warning(f"{nome_do_software} instalado; o Windows pede reinicialização (código {resultado.returncode}).")
+                logging.warning(f"{nome_do_software} instalado; o Windows pede reinicialização.")
             return True
-        logging.warning(f"Chocolatey não conseguiu instalar {nome_do_software} (código {resultado.returncode}).")
+        logging.debug(f"Chocolatey não conseguiu instalar {nome_do_software} (código {resultado.returncode}).")
         return False
 
     @staticmethod
@@ -926,18 +939,19 @@ class InstaladorSoftware:
             return None
         winget = _localizar_winget()
         if not winget:
-            logging.warning("Winget não está disponível neste Windows.")
+            logging.debug("Winget não está disponível neste Windows.")
             return None
-        logging.info(f"Tentando instalar {nome_do_software} via Winget...")
-        progresso.atualizar(fracao=0.0, detalhe="Winget")
+        logging.debug(f"Tentando instalar {nome_do_software} via Winget...")
+        progresso.atualizar(fracao=0.0, detalhe=f"Instalando {nome_do_software}")
         resultado = rodar(
             [winget, 'install', '--id', config['winget'], '-e', '--silent',
              '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'],
-            mostrar_saida=True, porcentagem_da_saida=True,
+            porcentagem_da_saida=True, detalhe_fixo=f"Instalando {nome_do_software}",
+            ao_ler_linha=lambda linha: logging.debug(f"[{nome_do_software}] {linha}"),
         )
         if resultado.returncode in CODIGOS_SUCESSO_INSTALACAO or localizar_executavel(nome_do_software):
             return True
-        logging.warning(f"Winget não conseguiu instalar {nome_do_software} (código {resultado.returncode}).")
+        logging.debug(f"Winget não conseguiu instalar {nome_do_software} (código {resultado.returncode}).")
         return False
 
     @staticmethod
@@ -947,7 +961,7 @@ class InstaladorSoftware:
         url, tipo = config['download']
         extensao = ".msi" if tipo == "msi" else ".exe"
         destino = os.path.join(os.environ.get("TEMP", r"C:\Temp"), f"AutoTEC_{nome_do_software.replace(' ', '_')}{extensao}")
-        logging.info(f"Tentando instalar {nome_do_software} pelo instalador oficial...")
+        logging.debug(f"Tentando instalar {nome_do_software} pelo instalador oficial...")
         if not baixar_arquivo(url, destino, f"instalador do {nome_do_software}"):
             return False
         if not verificar_assinatura_instalador(destino):
@@ -956,7 +970,7 @@ class InstaladorSoftware:
             except OSError:
                 pass
             return False
-        progresso.atualizar(fracao=None, detalhe="Executando o instalador")
+        progresso.atualizar(fracao=None, detalhe=f"Instalando {nome_do_software}")
         if tipo == "msi":
             comando = ["msiexec.exe", "/i", destino, "/qn", "/norestart"]
         else:
@@ -971,14 +985,14 @@ class InstaladorSoftware:
         return resultado.returncode in CODIGOS_SUCESSO_INSTALACAO or bool(localizar_executavel(nome_do_software))
 
     @staticmethod
-    def instalar(nome_do_software):
+    def instalar(nome_do_software, anunciado=False):
         # Verificação e downloads oficiais são concorrentes; instalação é protegida.
         with _trava_instalador, _trava_exe:
             controle.checar()
-            return InstaladorSoftware._instalar_serial(nome_do_software)
+            return InstaladorSoftware._instalar_serial(nome_do_software, anunciado)
 
     @staticmethod
-    def _instalar_serial(nome_do_software):
+    def _instalar_serial(nome_do_software, anunciado=False):
         """Instala um programa. Retorna 'instalado', 'ja_instalado' ou 'falhou'."""
         if not IS_WINDOWS:
             return "instalado" if InstaladorSoftware.instalar_software_linux(nome_do_software) else "falhou"
@@ -1001,27 +1015,35 @@ class InstaladorSoftware:
             InstaladorSoftware._criar_atalhos(nome_do_software)
             return "ja_instalado"
 
+        if config.get('demorado'):
+            print(f"{Fore.YELLOW}  » {nome_do_software} é grande (vários GB) e pode levar bastante tempo.{Style.RESET_ALL}")
+        if not anunciado:
+            logging.info(f"Instalando {nome_do_software}...")
         tentativas = []
         for metodo, rotulo in ((InstaladorSoftware._via_chocolatey, "Chocolatey"),
                                (InstaladorSoftware._via_winget, "Winget"),
                                (InstaladorSoftware._via_download, "download direto")):
+            if tentativas:
+                logging.debug(f"{nome_do_software}: tentando outro método ({rotulo}).")
             try:
                 ok = metodo(nome_do_software, config)
             except subprocess.TimeoutExpired:
                 ok = False
-                logging.warning(f"Tempo esgotado instalando {nome_do_software} via {rotulo}.")
+                logging.debug(f"Tempo esgotado instalando {nome_do_software} via {rotulo}.")
             except OSError as e:
                 ok = False
-                logging.warning(f"Erro instalando {nome_do_software} via {rotulo}: {e}")
+                logging.debug(f"Erro instalando {nome_do_software} via {rotulo}: {e}")
             if ok is None:
                 continue
             tentativas.append(rotulo)
             if ok:
                 InstaladorSoftware._criar_atalhos(nome_do_software)
-                logging.info(f"{nome_do_software} instalado com sucesso (via {rotulo}).")
+                logging.debug(f"{nome_do_software} instalado via {rotulo}.")
+                logging.info(f"{nome_do_software} instalado com sucesso.")
                 return "instalado"
 
-        logging.error(f"Não foi possível instalar {nome_do_software} (tentado: {', '.join(tentativas) or 'nenhum método disponível'}).")
+        logging.debug(f"{nome_do_software}: tentado {', '.join(tentativas) or 'nenhum método disponível'}.")
+        logging.error(f"Não foi possível instalar {nome_do_software}.")
         return "falhou"
 
     @staticmethod
@@ -1043,30 +1065,26 @@ class InstaladorSoftware:
 
     @staticmethod
     def organizar_atalhos():
-        """Organiza os atalhos na área de trabalho na ordem especificada (apenas Windows)."""
+        """
+        Deixa um único atalho por programa e organiza a área de trabalho:
+        Lixeira em cima e, abaixo, Adobe, Edge, Chrome, Firefox, Word, Excel e
+        PowerPoint (os demais ícones vêm depois). Apenas Windows.
+        """
         if not IS_WINDOWS or winshell is None:
             return
-        ordem_atalhos = [
-            "Adobe Acrobat Reader",
-            "Google Chrome",
-            "Mozilla Firefox",
-            "Microsoft Edge",
-            "VLC Media Player",
-            "Word",
-            "Excel",
-            "PowerPoint"
-        ]
-        caminho_area_trabalho = winshell.desktop()
-        public = winshell.desktop(common=True)
-        diretorios = list(dict.fromkeys([caminho_area_trabalho, public]))
-        alvos = {os.path.normcase(os.path.realpath(p)) for n in ordem_atalhos
-                 if (p := localizar_executavel(n))}
-        vistos = set()
-        # Priorizar atalhos públicos e nomes canônicos; só remover .lnk
-        # que apontam para executáveis conhecidos e não têm argumentos.
-        for pasta in reversed(diretorios):
+        usuario = winshell.desktop()
+        try:
+            publica = winshell.desktop(common=True)
+        except Exception:
+            publica = usuario
+        grupo_do_exe = {exe: nome for nome, exes, _ in GRUPOS_ATALHOS for exe in exes}
+
+        # 1. Um atalho por programa (o mesmo programa pode ter vários nomes:
+        #    "Adobe Acrobat" do instalador e "Adobe Acrobat Reader" do AutoTEC).
+        candidatos = {}
+        for pasta in dict.fromkeys([publica, usuario]):
             try:
-                arquivos = sorted(os.listdir(pasta), key=lambda a: (a[:-4] not in ordem_atalhos, a.casefold()))
+                arquivos = os.listdir(pasta)
             except OSError:
                 continue
             for arquivo in arquivos:
@@ -1075,24 +1093,212 @@ class InstaladorSoftware:
                 caminho = os.path.join(pasta, arquivo)
                 try:
                     atalho = winshell.shortcut(caminho)
-                    alvo = os.path.normcase(os.path.realpath(os.path.expandvars(atalho.path or "")))
-                    if alvo not in alvos or (atalho.arguments or "").strip():
-                        continue
-                    if alvo in vistos:
-                        os.remove(caminho)
-                    else:
-                        vistos.add(alvo)
+                    alvo = os.path.expandvars(atalho.path or "")
+                    argumentos = (atalho.arguments or "").strip()
                 except Exception as exc:
-                    logging.debug(f"Não foi possível verificar {caminho}: {exc}")
-        for nome in ordem_atalhos:
-            caminho_atalho = os.path.join(caminho_area_trabalho, f"{nome}.lnk")
-            if os.path.exists(caminho_atalho):
-                os.utime(caminho_atalho, None)  # Atualiza o timestamp para manter a ordem
-            else:
-                caminho = localizar_executavel(nome)
-                if caminho and os.path.normcase(os.path.realpath(caminho)) not in vistos:
-                    criar_atalho(nome, caminho, caminho_area_trabalho)
-                    vistos.add(os.path.normcase(os.path.realpath(caminho)))
+                    logging.debug(f"Não foi possível ler o atalho {caminho}: {exc}")
+                    continue
+                nome = grupo_do_exe.get(os.path.basename(alvo).lower()) if alvo else None
+                if not nome or argumentos:
+                    continue
+                prioridade = (not os.path.exists(alvo), pasta != publica,
+                              arquivo[:-4].casefold() != nome.casefold(), arquivo.casefold())
+                candidatos.setdefault(nome, []).append((prioridade, caminho))
+        mantidos = {}
+        for nome, lista in candidatos.items():
+            lista.sort()
+            mantidos[nome] = lista[0][1]
+            for _, caminho in lista[1:]:
+                try:
+                    os.remove(caminho)
+                    logging.debug(f"Atalho duplicado removido: {caminho}")
+                except OSError as exc:
+                    logging.debug(f"Não foi possível remover {caminho}: {exc}")
+
+        # 2. Cria os atalhos que faltam (programas instalados sem atalho).
+        for nome, _exes, criar in GRUPOS_ATALHOS:
+            if nome in mantidos or not criar:
+                continue
+            executavel = localizar_executavel(nome)
+            if executavel:
+                criar_atalho(nome, executavel, usuario)
+                destino = os.path.join(usuario, f"{nome}.lnk")
+                if os.path.exists(destino):
+                    mantidos[nome] = destino
+
+        # 3. Posiciona os ícones na ordem pedida.
+        ordem = [LIXEIRA_AREA_DE_TRABALHO] + [mantidos[n] for n, _, _ in GRUPOS_ATALHOS if n in mantidos]
+        with tempfile.TemporaryDirectory(prefix="autotec_atalhos_") as pasta:
+            script = os.path.join(pasta, "organizar.ps1")
+            with open(script, "w", encoding="utf-8-sig") as f:
+                f.write(SCRIPT_ORGANIZAR_AREA_DE_TRABALHO)
+            env = dict(os.environ, AUTOTEC_ORDEM="|".join(ordem))
+            try:
+                res = rodar(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                             "-File", script], capture_output=True, text=True, timeout=180, env=env)
+                if res.returncode != 0:
+                    logging.debug(f"Organização dos ícones: {(res.stderr or res.stdout).strip()[-500:]}")
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                logging.debug(f"Não foi possível posicionar os ícones: {exc}")
+
+
+# Atalhos da área de trabalho, na ordem em que ficam (abaixo da Lixeira):
+#   (nome, executáveis que identificam o programa, cria o atalho se faltar)
+GRUPOS_ATALHOS = [
+    ("Adobe Acrobat Reader", ("acrord32.exe", "acrobat.exe"), True),
+    ("Microsoft Edge", ("msedge.exe",), True),
+    ("Google Chrome", ("chrome.exe",), True),
+    ("Mozilla Firefox", ("firefox.exe",), True),
+    ("Word", ("winword.exe",), True),
+    ("Excel", ("excel.exe",), True),
+    ("PowerPoint", ("powerpnt.exe",), True),
+    ("VLC Media Player", ("vlc.exe",), True),
+]
+LIXEIRA_AREA_DE_TRABALHO = "::{645FF040-5081-101B-9F08-00AA002F954E}"
+
+# Mostra a Lixeira e posiciona os ícones da área de trabalho (IFolderView do
+# Explorer). Recebe a ordem em AUTOTEC_ORDEM (caminhos separados por "|").
+SCRIPT_ORGANIZAR_AREA_DE_TRABALHO = r'''function Organizar-AreaDeTrabalho([string[]]$Ordem) {
+    # Mostra a Lixeira na área de trabalho e posiciona os ícones na ordem pedida
+    # (coluna da esquerda, de cima para baixo); os demais ícones vêm em seguida.
+    $chave = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel'
+    try {
+        if (-not (Test-Path -LiteralPath $chave)) { New-Item -Path $chave -Force | Out-Null }
+        Set-ItemProperty -LiteralPath $chave -Name '{645FF040-5081-101B-9F08-00AA002F954E}' -Value 0 -Type DWord -Force
+    } catch { }
+    if (-not ('AutoTEC.AreaDeTrabalho' -as [type])) {
+        Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+namespace AutoTEC {
+    [StructLayout(LayoutKind.Sequential)] public struct Ponto { public int X; public int Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct Retangulo { public int Left; public int Top; public int Right; public int Bottom; }
+
+    [ComImport, Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
+    interface IShellWindows {
+        void a1(); void a2(); void a3(); void a4(); void a5(); void a6(); void a7(); void a8();
+        [return: MarshalAs(UnmanagedType.IDispatch)]
+        object FindWindowSW([MarshalAs(UnmanagedType.Struct)] ref object local, [MarshalAs(UnmanagedType.Struct)] ref object raiz,
+                            int classe, out int hwnd, int opcoes);
+    }
+
+    [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IProvedorServico {
+        [return: MarshalAs(UnmanagedType.IUnknown)] object QueryService(ref Guid servico, ref Guid riid);
+    }
+
+    [ComImport, Guid("000214E2-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellBrowser {
+        void b1(); void b2(); void b3(); void b4(); void b5(); void b6(); void b7(); void b8(); void b9(); void b10(); void b11(); void b12();
+        void QueryActiveShellView([MarshalAs(UnmanagedType.IUnknown)] out object visao);
+    }
+
+    [ComImport, Guid("1af3a467-214f-4298-908e-06b03e0b39f9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IFolderView2 {
+        void GetCurrentViewMode(out uint modo);
+        void SetCurrentViewMode(uint modo);
+        void GetFolder(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object pasta);
+        void Item(int indice, out IntPtr pidl);
+        void ItemCount(uint flags, out int total);
+        void Items(uint flags, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object itens);
+        void GetSelectionMarkedItem(out int item);
+        void GetFocusedItem(out int item);
+        void GetItemPosition(IntPtr pidl, out Ponto ponto);
+        void GetSpacing(ref Ponto ponto);
+        void GetDefaultSpacing(out Ponto ponto);
+        [PreserveSig] int GetAutoArrange();
+        void SelectItem(int item, uint flags);
+        void SelectAndPositionItems(uint quantidade, [MarshalAs(UnmanagedType.LPArray)] IntPtr[] pidls,
+                                    [MarshalAs(UnmanagedType.LPArray)] Ponto[] pontos, uint flags);
+        void c1(); void c2(); void c3(); void c4(); void c5(); void c6(); void c7();
+        void SetCurrentFolderFlags(uint mascara, uint flags);
+        void GetCurrentFolderFlags(out uint flags);
+    }
+
+    public static class AreaDeTrabalho {
+        [DllImport("shell32.dll")] static extern int SHGetNameFromIDList(IntPtr pidl, uint sigdn, out IntPtr nome);
+        [DllImport("shell32.dll")] static extern void SHChangeNotify(int evento, uint flags, IntPtr a, IntPtr b);
+        [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint acao, uint param, ref Retangulo area, uint ini);
+        [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+        class Icone { public IntPtr Pidl; public string Nome; public Ponto Posicao; }
+
+        public static void Atualizar() { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); }
+
+        static IFolderView2 Visao() {
+            var janelas = (IShellWindows)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39")));
+            object local = 0, raiz = null; int hwnd;
+            var provedor = (IProvedorServico)janelas.FindWindowSW(ref local, ref raiz, 8, out hwnd, 1);
+            Guid sid = new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837"), iid = new Guid("000214E2-0000-0000-C000-000000000046");
+            var navegador = (IShellBrowser)provedor.QueryService(ref sid, ref iid);
+            object visao; navegador.QueryActiveShellView(out visao);
+            return (IFolderView2)visao;
+        }
+
+        // Retorna quantos itens de "ordem" ainda não apareceram na área de trabalho.
+        public static int Organizar(string[] ordem) {
+            try { SetProcessDPIAware(); } catch { }
+            var visao = Visao();
+            uint flags; visao.GetCurrentFolderFlags(out flags);
+            if ((flags & 1) != 0) visao.SetCurrentFolderFlags(1, 0); // desliga "Organizar ícones automaticamente"
+
+            int total; visao.ItemCount(2, out total);
+            var icones = new List<Icone>();
+            try {
+                for (int i = 0; i < total; i++) {
+                    var icone = new Icone(); visao.Item(i, out icone.Pidl);
+                    IntPtr nome; icone.Nome = "";
+                    if (SHGetNameFromIDList(icone.Pidl, 0x80028000, out nome) == 0) { icone.Nome = Marshal.PtrToStringUni(nome); Marshal.FreeCoTaskMem(nome); }
+                    visao.GetItemPosition(icone.Pidl, out icone.Posicao);
+                    icones.Add(icone);
+                }
+                if (icones.Count == 0) return ordem.Length;
+
+                var espaco = new Ponto(); visao.GetSpacing(ref espaco);
+                if (espaco.X <= 0 || espaco.Y <= 0) { espaco.X = 75; espaco.Y = 100; }
+                var origem = new Ponto { X = int.MaxValue, Y = int.MaxValue };
+                foreach (var ic in icones) { origem.X = Math.Min(origem.X, ic.Posicao.X); origem.Y = Math.Min(origem.Y, ic.Posicao.Y); }
+                var area = new Retangulo();
+                int linhas = SystemParametersInfo(0x30, 0, ref area, 0) ? Math.Max(1, (area.Bottom - area.Top - origem.Y) / espaco.Y) : 8;
+
+                var final = new List<Icone>(); int faltando = 0;
+                foreach (var nome in ordem) {
+                    var achado = icones.Find(ic => !final.Contains(ic) && string.Equals(ic.Nome, nome, StringComparison.OrdinalIgnoreCase));
+                    if (achado != null) final.Add(achado); else faltando++;
+                }
+                var resto = icones.FindAll(ic => !final.Contains(ic));
+                resto.Sort((a, b) => {
+                    int ca = (a.Posicao.X - origem.X + espaco.X / 2) / espaco.X, cb = (b.Posicao.X - origem.X + espaco.X / 2) / espaco.X;
+                    return ca != cb ? ca.CompareTo(cb) : a.Posicao.Y.CompareTo(b.Posicao.Y);
+                });
+                final.AddRange(resto);
+
+                var pidls = new IntPtr[final.Count]; var pontos = new Ponto[final.Count];
+                for (int i = 0; i < final.Count; i++) {
+                    pidls[i] = final[i].Pidl;
+                    pontos[i] = new Ponto { X = origem.X + (i / linhas) * espaco.X, Y = origem.Y + (i % linhas) * espaco.Y };
+                }
+                visao.SelectAndPositionItems((uint)final.Count, pidls, pontos, 0x80);
+                return faltando;
+            } finally {
+                foreach (var ic in icones) Marshal.FreeCoTaskMem(ic.Pidl);
+            }
+        }
+    }
+}
+'@
+    }
+    [AutoTEC.AreaDeTrabalho]::Atualizar()
+    for ($tentativa = 0; $tentativa -lt 10; $tentativa++) {
+        Start-Sleep -Milliseconds 700
+        if ([AutoTEC.AreaDeTrabalho]::Organizar($Ordem) -eq 0) { break }
+    }
+}
+
+Organizar-AreaDeTrabalho ($env:AUTOTEC_ORDEM -split '\|')
+'''
 
 
 def verificar_assinatura_instalador(caminho):
@@ -1118,14 +1324,14 @@ def instalar_softwares(lista=None):
     if IS_WINDOWS:
         precisa_choco = any(CONFIGURACAO_DE_SOFTWARE.get(n, {}).get('choco') and not localizar_executavel(n) for n in lista)
         if precisa_choco and not (os.path.exists(CAMINHO_CHOCOLATEY) or shutil.which("choco")):
-            with etapa("Preparando o Chocolatey"):
-                if not InstaladorSoftware.verificar_instalacao_do_chocolatey():
-                    logging.warning("Chocolatey indisponível: vou tentar Winget/download direto.")
+            with etapa("Preparando o instalador de programas"):
+                InstaladorSoftware.verificar_instalacao_do_chocolatey()
 
     def instalar_um(nome):
         config = CONFIGURACAO_DE_SOFTWARE.get(nome, {})
         # Download direto oficial, quando disponível, antes de entrar na fila MSI.
         if IS_WINDOWS and config.get('download') and not localizar_executavel(nome):
+            logging.info(f"Instalando {nome}...")
             url, tipo = config['download']
             with tempfile.TemporaryDirectory(prefix="autotec_instalador_") as pasta:
                 destino = os.path.join(pasta, "setup.msi" if tipo == "msi" else "setup.exe")
@@ -1147,9 +1353,11 @@ def instalar_softwares(lista=None):
                                 res = rodar(comando, capture_output=True, text=True, timeout=1800)
                             if res.returncode in CODIGOS_SUCESSO_INSTALACAO or localizar_executavel(nome):
                                 InstaladorSoftware._criar_atalhos(nome)
+                                logging.info(f"{nome} instalado com sucesso.")
                                 return "instalado"
                         except (OSError, subprocess.TimeoutExpired):
-                            logging.warning(f"{nome}: instalação direta falhou; tentando gerenciador.")
+                            logging.debug(f"{nome}: instalação direta falhou; tentando gerenciador.")
+            return InstaladorSoftware.instalar(nome, anunciado=True)
         return InstaladorSoftware.instalar(nome)
 
     respostas = executar_paralelo({nome: lambda nome=nome: instalar_um(nome) for nome in lista},
@@ -1298,9 +1506,7 @@ class ConfiguradorWindows:
             release = platform.release()
             edicao = platform.win32_edition()
 
-            logging.info(f"Sistema: {sistema} {release}")
-            logging.info(f"Versão: {versao}")
-            logging.info(f"Edição: {edicao}")
+            logging.debug(f"Sistema: {sistema} {release} | Versão: {versao} | Edição: {edicao}")
 
             print(f"{Fore.CYAN}📟 Sistema Operacional:{Style.RESET_ALL}")
             print(f"   • Sistema: {sistema} {release}")
@@ -1309,34 +1515,32 @@ class ConfiguradorWindows:
             print()
 
         except Exception as e:
-            logging.warning(f"Erro ao verificar versão do Windows: {e}")
+            logging.debug(f"Erro ao verificar versão do Windows: {e}")
             print(f"{Fore.YELLOW}⚠ Não foi possível verificar detalhes do sistema{Style.RESET_ALL}")
 
     @staticmethod
     def verificar_status_rede():
-        """Verifica se a conexão com a internet está funcionando."""
-        logging.info("Verificando conexão com a internet...")
-
-        sites_teste = ['http://www.google.com', 'http://www.microsoft.com', 'http://www.github.com']
+        """Verifica se a conexão com a internet está funcionando (sites HTTPS)."""
+        texto = "Verificando conexão com a internet..."
+        progresso.atualizar(detalhe=texto)
+        sites_teste = ['https://www.google.com', 'https://www.microsoft.com', 'https://www.github.com']
         conectado = False
-
         for site in sites_teste:
             try:
-                response = requests.get(site, timeout=5)
-                if response.status_code == 200:
-                    logging.info(f"Conexão com internet verificada através de {site}")
+                if requests is not None:
+                    status = requests.get(site, timeout=5).status_code
+                else:
+                    import urllib.request
+                    with urllib.request.urlopen(site, timeout=5) as resposta:
+                        status = resposta.status
+                if status < 500:
+                    logging.debug(f"Conexão com a internet confirmada ({site}).")
                     conectado = True
                     break
-            except requests.ConnectionError:
-                logging.warning(f"Não foi possível conectar a {site}")
-            except requests.Timeout:
-                logging.warning(f"Timeout ao tentar conectar a {site}")
             except Exception as e:
-                logging.warning(f"Erro ao verificar conexão com {site}: {e}")
-
-        if not conectado:
-            logging.error("Não foi possível estabelecer conexão com a internet. Isso pode afetar as atualizações.")
-
+                logging.debug(f"Sem resposta de {site}: {e}")
+        marca = f"{Fore.GREEN}✓" if conectado else f"{Fore.RED}✗"
+        print(f"{Fore.LIGHTBLUE_EX}  • {texto}{Style.RESET_ALL} {marca}{Style.RESET_ALL}")
         return conectado
 
     @staticmethod
@@ -1856,7 +2060,7 @@ class ConfiguradorWindows:
                     logging.info("Atualização cancelada por falta de espaço em disco.")
                     return False
             if not ConfiguradorWindows.verificar_status_rede():
-                logging.warning("Não foi possível confirmar a conexão com a internet. As atualizações podem falhar.")
+                logging.warning("Sem conexão com a internet: as atualizações podem falhar.")
             if not preparado and not ConfiguradorWindows.ativar_servico_windows_update():
                 logging.error("Não foi possível ativar o serviço Windows Update. Tentando mesmo assim...")
 
@@ -1883,7 +2087,7 @@ class ConfiguradorWindows:
         }
 
         for nome_servico, descricao_servico in servicos.items():
-            logging.info(f"Desativando {descricao_servico}...")
+            logging.debug(f"Desativando {descricao_servico}...")
             print(f"{Fore.LIGHTBLUE_EX}  • Desativando {descricao_servico}...{Style.RESET_ALL}", end="", flush=True)
 
             comando_parar = COMANDO_POWERSHELL + [f"Stop-Service -Name {nome_servico} -Force; Set-Service -Name {nome_servico} -StartupType Disabled"]
@@ -1891,10 +2095,10 @@ class ConfiguradorWindows:
 
             if resultado and resultado.returncode == 0:
                 print(f"\r{Fore.LIGHTBLUE_EX}  • Desativando {descricao_servico}...{Style.RESET_ALL} {Fore.GREEN}✓ Desativado com sucesso{Style.RESET_ALL}")
-                logging.info(f"{descricao_servico} foi desativado com sucesso.")
+                logging.debug(f"{descricao_servico} foi desativado com sucesso.")
             else:
                 print(f"\r{Fore.LIGHTBLUE_EX}  • Desativando {descricao_servico}...{Style.RESET_ALL} {Fore.RED}✗ Falha na desativação{Style.RESET_ALL}")
-                logging.error(f"Falha ao desativar {descricao_servico}")
+                logging.debug(f"Falha ao desativar {descricao_servico}")
 
             aguardar(0.3)  # Pequena pausa para melhor visualização
 
@@ -1958,7 +2162,7 @@ class ConfiguradorWindows:
     def abrir_opcoes_de_desempenho():
         """Abre a janela 'Opções de Desempenho' e aguarda sua abertura."""
         try:
-            logging.info("Abrindo janela de Opções de Desempenho...")
+            logging.debug("Abrindo janela de Opções de Desempenho...")
             print(f"{Fore.LIGHTBLUE_EX}> Abrindo configurações de desempenho do Windows...{Style.RESET_ALL}")
 
             # Verificar resolução da tela
@@ -1992,7 +2196,7 @@ class ConfiguradorWindows:
 
             return app
         except Exception as e:
-            logging.error(f"Erro ao abrir a janela de Opções de Desempenho: {e}")
+            logging.debug(f"Erro ao abrir a janela de Opções de Desempenho: {e}")
             print(f"{Fore.RED}✗ Erro ao abrir as configurações: {e}{Style.RESET_ALL}")
             return None
 
@@ -2757,7 +2961,7 @@ def configurar_politica_execucao():
 
     configurar_politica_execucao.last_called = current_time
 
-    logging.info("Configurando política de execução do PowerShell...")
+    logging.debug("Configurando política de execução do PowerShell...")
     print(f"{Fore.LIGHTBLUE_EX}> Configurando política de execução do PowerShell...{Style.RESET_ALL}")
 
     try:
@@ -2772,7 +2976,7 @@ def configurar_politica_execucao():
 
         if politica_atual.lower() in ["restricted", "allsigned"]:
             # Usar método com maior probabilidade de sucesso (sequência de comandos)
-            logging.info("Tentando alterar política de execução do PowerShell...")
+            logging.debug("Tentando alterar política de execução do PowerShell...")
             print(f"{Fore.YELLOW}⚠ Política atual ({politica_atual}) é restritiva. Tentando ajustar...{Style.RESET_ALL}")
 
             with Spinner("Configurando política para processo atual"):
@@ -2806,20 +3010,20 @@ def configurar_politica_execucao():
                 resultado = rodar(cmd_verificar, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
 
             nova_politica = resultado.stdout.strip()
-            logging.info(f"Política de execução após alterações: {nova_politica}")
+            logging.debug(f"Política de execução após alterações: {nova_politica}")
             print(f"{Fore.GREEN}✓ Política de execução agora é: {nova_politica}{Style.RESET_ALL}")
 
             return nova_politica.lower() in ["bypass", "unrestricted"]
         else:
-            logging.info("Política de execução já está configurada adequadamente.")
+            logging.debug("Política de execução já está configurada adequadamente.")
             print(f"{Fore.GREEN}✓ Política de execução já está configurada adequadamente: {politica_atual}{Style.RESET_ALL}")
             return True
     except subprocess.TimeoutExpired:
-        logging.error("Tempo limite esgotado ao configurar política de execução.")
+        logging.debug("Tempo limite esgotado ao configurar política de execução.")
         print(f"{Fore.RED}✗ Tempo limite esgotado ao verificar/configurar PowerShell.{Style.RESET_ALL}")
         return False
     except Exception as e:
-        logging.error(f"Erro ao configurar política de execução do PowerShell: {e}")
+        logging.debug(f"Erro ao configurar política de execução do PowerShell: {e}")
         print(f"{Fore.RED}✗ Erro ao configurar política de execução do PowerShell: {e}{Style.RESET_ALL}")
         return False
 
@@ -2858,12 +3062,19 @@ def esperar_usuario():
 
 
 def verificar_licenca_instalada():
+    print(f"{Fore.CYAN}Verificando status de ativação do Windows...{Style.RESET_ALL}")
     if AtivadorWindows.verificar_ativacao_do_windows():
+        print(f"{Fore.GREEN}✓ Windows já está ativado.{Style.RESET_ALL}")
         return True
-    logging.info('Solicitando ativação oficial da licença instalada no Windows.')
+    print(f"{Fore.YELLOW}! Windows não está ativado.{Style.RESET_ALL}")
+    logging.info('Solicitando ativação oficial da licença instalada no Windows...')
     executar_comando([CAMINHO_CSCRIPT, '//Nologo', CAMINHO_SLMGR, '/ato'],
                      'Não foi possível ativar a licença instalada')
-    return AtivadorWindows.verificar_ativacao_do_windows()
+    if AtivadorWindows.verificar_ativacao_do_windows():
+        print(f"{Fore.GREEN}✓ Windows ativado com sucesso!{Style.RESET_ALL}")
+        return True
+    print(f"{Fore.RED}✗ Não foi possível ativar o Windows com a licença instalada.{Style.RESET_ALL}")
+    return False
 
 
 def executar_script_completo():
@@ -3015,7 +3226,7 @@ def executar_acao_por_id(chave, *args, perfil=None, **kwargs):
         if perfil is None:
             perfil = escolher_terminal()
         if perfil is None:
-            return 'cancelado'
+            return 'voltou'  # Voltou da escolha do modo: nada foi executado
         if perfil not in PERFIS:
             raise ValueError('Perfil inválido')
         _perfil_execucao = perfil
@@ -3024,6 +3235,18 @@ def executar_acao_por_id(chave, *args, perfil=None, **kwargs):
     if estado in ("concluido", "aviso"):
         emitir_som_conclusao()
     return estado
+
+
+def acao_do_menu(chave, *args):
+    """
+    Roda a ação escolhida no menu do terminal e, se ela chegou a rodar, volta
+    ao MENU PRINCIPAL (inclusive quando veio de um submenu).
+    """
+    if executar_acao_por_id(chave, *args) == 'voltou':
+        return False
+    descartar_teclas_pendentes()
+    print(f"\n{Fore.LIGHTBLACK_EX}↩ Voltando ao menu principal...{Style.RESET_ALL}")
+    return True
 
 
 def menu_interativo():
@@ -3047,15 +3270,15 @@ def menu_interativo():
         opcao = input(f"{Fore.LIGHTBLUE_EX}Escolha uma opção (1-7): {Style.RESET_ALL}").strip()
 
         if opcao == "1":
-            executar_acao_por_id("script_completo")
+            acao_do_menu("script_completo")
         elif opcao == "2":
-            executar_acao_por_id("ativar_windows")
+            acao_do_menu("ativar_windows")
         elif opcao == "3":
-            executar_acao_por_id("ativar_office")
+            acao_do_menu("ativar_office")
         elif opcao == "4":
             menu_softwares()
         elif opcao == "5":
-            executar_acao_por_id("atualizar_sistema")
+            acao_do_menu("atualizar_sistema")
         elif opcao == "6":
             menu_desempenho()
         elif opcao == "7":
@@ -3082,7 +3305,8 @@ def menu_softwares():
         sub_opcao = input(f"{Fore.LIGHTBLUE_EX}Escolha uma opção (1-3): {Style.RESET_ALL}").strip()
 
         if sub_opcao == "1":
-            executar_acao_por_id("instalar_softwares", softwares_disponiveis)
+            if acao_do_menu("instalar_softwares", softwares_disponiveis):
+                return
 
         elif sub_opcao == "2":
             print(f"\n{Fore.LIGHTBLUE_EX}Softwares disponíveis:{Style.RESET_ALL}")
@@ -3108,8 +3332,8 @@ def menu_softwares():
             except ValueError:
                 print(f"{Fore.RED}✗ Opção inválida. Use números de 1 a {len(softwares_disponiveis) + 1}.{Style.RESET_ALL}")
                 continue
-            if escolhidos:
-                executar_acao_por_id("instalar_softwares", escolhidos)
+            if escolhidos and acao_do_menu("instalar_softwares", escolhidos):
+                return
 
         elif sub_opcao == "3":
             break  # Voltar ao menu principal
@@ -3133,11 +3357,14 @@ def menu_desempenho():
         desempenho_opcao = input(f"{Fore.LIGHTBLUE_EX}Escolha uma opção (1-4): {Style.RESET_ALL}").strip()
 
         if desempenho_opcao == "1":
-            executar_acao_por_id("desempenho_completo")
+            if acao_do_menu("desempenho_completo"):
+                return
         elif desempenho_opcao == "2":
-            executar_acao_por_id("desativar_servicos")
+            if acao_do_menu("desativar_servicos"):
+                return
         elif desempenho_opcao == "3":
-            executar_acao_por_id("aparencia")
+            if acao_do_menu("aparencia"):
+                return
         elif desempenho_opcao == "4":
             break  # Voltar ao menu principal
         else:
@@ -3147,6 +3374,8 @@ def main():
     """
     Ponto de entrada principal para o script.
     """
+    desativar_edicao_rapida()  # Clique na janela não congela mais o programa
+
     # Verificar se stdin está disponível (executável vs script)
     if not sys.stdin or not sys.stdin.isatty():
         if hasattr(sys, 'frozen') and IS_WINDOWS:  # Executável PyInstaller no Windows
@@ -3191,7 +3420,7 @@ def main():
 
         # Erro inesperado dentro do menu
         caminho_log = registrar_erro_em_arquivo(erro, "menu terminal")
-        logging.error(f"Erro inesperado: {erro}")
+        logging.debug(f"Erro inesperado: {erro}")
         print(f"\n{Fore.RED}✗ Erro inesperado: {erro}{Style.RESET_ALL}")
         if caminho_log:
             print(f"{Fore.YELLOW}Detalhes salvos em: {caminho_log}{Style.RESET_ALL}")

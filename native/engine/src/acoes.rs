@@ -320,6 +320,11 @@ fn tratar_protocolo(linha: &str, metodo: &RefCell<Option<String>>) -> bool {
             *metodo.borrow_mut() = Some((*m).to_owned());
             true
         }
+        ["PASSO", texto, res] => {
+            let marca = if *res == "ok" { format!("{VERDE}✓") } else { format!("{VERMELHO}✗") };
+            console::imprimir(&format!("{AZUL_CLARO}  • {texto}{RESET} {marca}{RESET}"));
+            true
+        }
         ["SERVICO", desc, res] => {
             let base = format!("{AZUL_CLARO}  • Desativando {desc}...{RESET}");
             if *res == "ok" {
@@ -426,16 +431,17 @@ fn instalar_linux(id: &str, sinal: &Sinal) -> ResultadoApp {
         return ResultadoApp::Falhou;
     }
     let Some(cmd) = opcoes.iter().find(|(p, _)| *p == pm).or_else(|| opcoes.iter().find(|(p, _)| *p == "flatpak")).map(|(_, c)| c.clone()) else {
-        console::aviso(&format!("Sem comando compatível com {pm} para {nome}."));
+        console::aviso(&format!("{nome} não está disponível para instalação automática nesta distribuição."));
         return ResultadoApp::Falhou;
     };
     if id == "office" {
         console::info("No Linux, o equivalente instalado é o LibreOffice.");
     }
-    console::info(&format!("Instalando {nome} via {pm}..."));
+    console::info(&format!("Instalando {nome}..."));
+    progresso::atualizar(None, Some(&format!("Instalando {nome}")));
     let mut c = Command::new(cmd[0]);
     c.args(&cmd[1..]).env("DEBIAN_FRONTEND", "noninteractive");
-    let r = processos::rodar(c, sinal, processos::MOSTRAR_COM_PCT, |_| false);
+    let r = processos::rodar(c, sinal, processos::OCULTO_COM_PCT, |_| false);
     if r.interrompido {
         return ResultadoApp::Pulado;
     }
@@ -443,7 +449,8 @@ fn instalar_linux(id: &str, sinal: &Sinal) -> ResultadoApp {
         console::info(&format!("{nome} instalado com sucesso."));
         ResultadoApp::Instalado
     } else {
-        console::erro(&format!("Erro ao instalar {nome} (código {}).", r.codigo.unwrap_or(-1)));
+        console::depurar(&format!("{pm} terminou com código {} instalando {nome}.", r.codigo.unwrap_or(-1)));
+        console::erro(&format!("Não foi possível instalar {nome}."));
         ResultadoApp::Falhou
     }
 }
@@ -462,38 +469,45 @@ fn instalar_um(id: &str, sinal: &Sinal) -> ResultadoApp {
         return ResultadoApp::JaInstalado;
     }
     // Download direto oficial (Chrome MSI / Firefox EXE) antes da fila dos gerenciadores
+    let mut anunciou = false;
     if WINDOWS && (id == "chrome" || id == "firefox") {
         if let Some(pasta) = pasta_temporaria() {
             let amb = [("AUTOTEC_DIR", pasta.as_os_str())];
-            let baixou = adaptador(&format!("download-{id}"), sinal, &amb, processos::MOSTRAR).ok;
+            console::info(&format!("Instalando {nome}..."));
+            anunciou = true;
+            let baixou = adaptador(&format!("download-{id}"), sinal, &amb, processos::OCULTO_COM_PCT).ok;
             let r = if baixou {
                 let _trava = if id == "chrome" { TRAVA_MSI.lock().unwrap() } else { TRAVA_EXE.lock().unwrap() };
-                adaptador(&format!("direct-{id}"), sinal, &amb, processos::MOSTRAR)
+                adaptador(&format!("direct-{id}"), sinal, &amb, processos::OCULTO_COM_PCT)
             } else {
                 Adaptador { ok: false, metodo: None }
             };
             let _ = std::fs::remove_dir_all(&pasta);
             if r.ok {
-                console::info(&format!("{nome} instalado com sucesso (via {}).", r.metodo.as_deref().unwrap_or("download direto")));
+                console::depurar(&format!("{nome} instalado via {}.", r.metodo.as_deref().unwrap_or("download direto")));
+                console::info(&format!("{nome} instalado com sucesso."));
                 return ResultadoApp::Instalado;
             }
             if sinal.load(Ordering::SeqCst) {
                 return ResultadoApp::Pulado;
             }
-            console::aviso(&format!("{nome}: instalação direta falhou; tentando gerenciador."));
+            console::depurar(&format!("{nome}: instalação direta falhou; tentando gerenciador."));
         }
     }
     let r = {
         // Gerenciadores (winget/choco/MSI) ficam um de cada vez
         let _m = TRAVA_MSI.lock().unwrap();
         let _e = TRAVA_EXE.lock().unwrap();
-        adaptador(&format!("install-{id}"), sinal, &[], processos::MOSTRAR_COM_PCT)
+        // Se o download direto já mostrou "Instalando <programa>...", não repete
+        let anunciado = std::ffi::OsStr::new(if anunciou { "1" } else { "" });
+        adaptador(&format!("install-{id}"), sinal, &[("AUTOTEC_ANUNCIADO", anunciado)], processos::OCULTO_COM_PCT)
     };
     if sinal.load(Ordering::SeqCst) {
         return ResultadoApp::Pulado;
     }
     if r.ok {
-        console::info(&format!("{nome} instalado com sucesso (via {}).", r.metodo.as_deref().unwrap_or("gerenciador de pacotes")));
+        console::depurar(&format!("{nome} instalado via {}.", r.metodo.as_deref().unwrap_or("gerenciador de pacotes")));
+        console::info(&format!("{nome} instalado com sucesso."));
         ResultadoApp::Instalado
     } else {
         ResultadoApp::Falhou
@@ -531,7 +545,7 @@ fn instalar_softwares(ids: &[String], perfil: &str, sinal: &Sinal) -> bool {
 
     if WINDOWS && !CONTROLE.cancelado() {
         let s = CONTROLE.atual();
-        if !ps("atalhos", &s) {
+        if !adaptador("atalhos", &s, &[], processos::SILENCIOSO).ok {
             console::aviso("Não foi possível organizar os atalhos.");
         }
     }
@@ -596,6 +610,9 @@ fn windows_update(gate: Option<&std::path::Path>, sinal: &Sinal) -> bool {
             e.inicio_fase = Some(Instant::now());
             e.avisou_demora = false;
         };
+        if !adaptador("internet", sinal, &[], processos::SILENCIOSO).ok && !sinal.load(Ordering::SeqCst) {
+            console::aviso("Sem conexão com a internet: as atualizações podem falhar.");
+        }
         console::info("Usando a API nativa do Windows Update...");
         let r = processos::rodar_com_espera(
             cmd,
@@ -914,7 +931,7 @@ fn script_completo(perfil: &str, acao: &Sinal) -> bool {
         return false;
     }
     etapa("Organização dos atalhos", Some(7), total, true, |s| {
-        let ok = ps("atalhos", s);
+        let ok = adaptador("atalhos", s, &[], processos::SILENCIOSO).ok;
         if ok {
             console::imprimir(&format!("{VERDE}✓ Atalhos organizados.{RESET}"));
         }

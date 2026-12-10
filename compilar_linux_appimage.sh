@@ -43,8 +43,8 @@ echo "[4/5] Montando estrutura AppDir..."
 mkdir -p AppDir/usr/bin
 cp -r "dist/${APP_NAME}"/* AppDir/usr/bin/
 
-if [ -f "recursos/app_icon.png" ]; then
-cp "recursos/app_icon.png" "AppDir/${APP_NAME}.png"
+if [ -f "recursos/icone.png" ]; then
+cp "recursos/icone.png" "AppDir/${APP_NAME}.png"
 else
 cp "icon.ico" "AppDir/${APP_NAME}.png"
 fi

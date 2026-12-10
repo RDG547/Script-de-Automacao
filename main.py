@@ -7,7 +7,8 @@ import subprocess
 import sys
 import traceback
 
-from utils import pausar_console, registrar_erro_em_arquivo
+from utils import (desativar_edicao_rapida, pausar_console, registrar_erro_em_arquivo,
+                   restaurar_bibliotecas_do_sistema)
 from versao import TITULO_COMPLETO
 
 IS_WINDOWS = platform.system() == "Windows"
@@ -59,13 +60,19 @@ def solicitar_admin():
         args = [sys.executable] + args_relancar
 
         if shutil.which("pkexec"):
-            cmd = [
-                "pkexec",
-                "env",
+            ambiente = [
                 f"DISPLAY={display}",
                 f"XAUTHORITY={xauth}",
                 f"HOME={os.path.expanduser('~')}",
-            ] + args
+                # Janela pelo X11 (funciona também no Wayland via XWayland) e
+                # sem tentar falar com o barramento de acessibilidade do usuário.
+                "GDK_BACKEND=x11",
+                "NO_AT_BRIDGE=1",
+            ]
+            for var in ("LANG", "LC_ALL", "TERM", "COLORTERM"):
+                if os.environ.get(var):
+                    ambiente.append(f"{var}={os.environ[var]}")
+            cmd = ["pkexec", "env"] + ambiente + args
             os.execvp("pkexec", cmd)
         else:
             cmd = ["sudo", "-E"] + args
@@ -226,16 +233,48 @@ def abrir_modal_selecao() -> str:
     return escolha["modo"]
 
 
+def abrir_terminal_linux() -> bool:
+    """
+    Aberto pela área de trabalho do Linux (sem terminal): o modo Terminal
+    precisa de uma janela de terminal, senão o programa "some". Abre uma.
+    """
+    if IS_WINDOWS or (sys.stdin is not None and sys.stdin.isatty()):
+        return False
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    programa = [sys.executable] + ([] if IS_FROZEN else [os.path.abspath(__file__)]) + ["--terminal"]
+    for terminal, opcao in (("x-terminal-emulator", "-e"), ("konsole", "-e"), ("xfce4-terminal", "-x"),
+                            ("mate-terminal", "-x"), ("tilix", "-e"), ("xterm", "-e"), ("gnome-terminal", "--")):
+        if not shutil.which(terminal):
+            continue
+        try:
+            processo = subprocess.Popen([terminal, opcao] + programa, start_new_session=True)
+            processo.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            processo.wait()  # O terminal abriu: espera o usuário terminar
+            return True
+        except OSError:
+            continue
+        if processo.returncode == 0:
+            return True
+    return False
+
+
 def main():
     try:
+        restaurar_bibliotecas_do_sistema()
+        desativar_edicao_rapida()
+
         # 1. Sempre solicitar execução como Administrador/Root desde o início
         solicitar_admin()
 
-        # 2. Abrir modal gráfico de seleção
-        modo = abrir_modal_selecao()
+        # 2. Abrir modal gráfico de seleção (ou ir direto ao Terminal com --terminal)
+        modo = "terminal" if "--terminal" in sys.argv[1:] else abrir_modal_selecao()
 
         # 3. Se escolheu Terminal/CMD, inicia o script de console
         if modo == "terminal":
+            if abrir_terminal_linux():
+                return
             import script
             script.main()
 

@@ -1,3 +1,15 @@
+# AutoTEC Plus 5.1.2 — ícone, Linux como root e console mais limpo
+
+- **Ícone certo em todas as versões**: janela, barra de tarefas, AppImage e logo da barra lateral usam o ícone do `icon.ico` (`recursos/icone.png`).
+- **Linux**: a versão Python voltou a abrir (o cliente gráfico do Flet herdava as bibliotecas empacotadas do AppImage e falhava). C#, C++ e Rust agora pedem a senha de administrador pelo `pkexec` (como a Python), inclusive no AppImage.
+- **Instalação de programas sem ruído**: não aparecem mais as linhas cinzas do gerenciador de pacotes nem menções a Chocolatey/Winget/apt; o console mostra só "Instalando <programa>..." e o resultado (a saída completa vai para o arquivo de log). A porcentagem continua na barra de progresso.
+- **Sem mensagens repetidas**: verificação do sistema, da ativação do Windows/Office, serviços e aparência aparecem uma única vez (o registro detalhado fica no log).
+- **Conexão com a internet**: testada em sites HTTPS e mostrada em uma linha só, com ✓ ou ✗, sem exibir o site.
+- **Atalhos**: um atalho por programa (sem duplicados entre a área de trabalho do usuário e a pública) e a ordem Lixeira, Adobe, Edge, Chrome, Firefox, Word, Excel e PowerPoint (os demais ícones vêm depois).
+- **Programa "travado até apertar Enter"**: o Modo de Edição Rápida do console do Windows foi desligado; um clique na janela não congela mais a instalação.
+- **Terminal**: ao terminar uma tarefa, volta ao MENU PRINCIPAL (também quando a tarefa veio de um submenu) e descarta teclas digitadas durante a execução.
+- **Interfaces gráficas**: abrem maximizadas e a barra de progresso fica na área com rolagem, logo acima do Console.
+
 # AutoTEC Plus 5.1.1 — mesmas telas e o mesmo terminal em todas as linguagens
 
 - **Terminal idêntico ao Python** nas versões C#, C++ e Rust: o motor nativo (Rust) agora desenha o mesmo banner, menus, submenus, molduras, cores, ícones (✓ ⚠ ✗ » ■ ♪), escolha do modo de execução, seções `[1/7]`, log `HH:MM:SS - mensagem` e a barra de progresso fixa na última linha com `[P] pular  [ESC] cancelar`. O texto dos menus é byte a byte igual ao do `script.py`.

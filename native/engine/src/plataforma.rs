@@ -72,6 +72,7 @@ mod win {
         pub fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> i32>, add: i32) -> i32;
         pub fn GetNumberOfConsoleInputEvents(h: HANDLE, n: *mut u32) -> i32;
         pub fn ReadConsoleInputW(h: HANDLE, buf: *mut INPUT_RECORD, len: u32, read: *mut u32) -> i32;
+        pub fn FlushConsoleInputBuffer(h: HANDLE) -> i32;
     }
     #[link(name = "shell32")]
     extern "system" {
@@ -93,6 +94,15 @@ pub fn preparar_console() {
         let mut modo = 0u32;
         if win::GetConsoleMode(h, &mut modo) != 0 {
             win::SetConsoleMode(h, modo | win::ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        }
+        // Sem o "Modo de Edição Rápida": um clique na janela congelava o
+        // programa (instalação do Office "travada") até alguém apertar Enter.
+        let entrada = win::GetStdHandle(win::STD_INPUT_HANDLE);
+        let mut modo_entrada = 0u32;
+        if win::GetConsoleMode(entrada, &mut modo_entrada) != 0 {
+            const ENABLE_QUICK_EDIT_MODE: u32 = 0x0040;
+            const ENABLE_EXTENDED_FLAGS: u32 = 0x0080;
+            win::SetConsoleMode(entrada, (modo_entrada | ENABLE_EXTENDED_FLAGS) & !ENABLE_QUICK_EDIT_MODE);
         }
     }
 }
@@ -273,6 +283,22 @@ pub fn teclado_modo_direto(ligar: bool) {
 }
 
 /// Espera até `ms` milissegundos por uma tecla. Retorna o caractere (ESC = '\x1b').
+/// Descarta teclas digitadas durante a ação (P, ESC, Enter...), para que
+/// não sejam lidas como resposta do menu.
+pub fn descartar_entrada_pendente() {
+    if !stdin_eh_terminal() {
+        return;
+    }
+    #[cfg(windows)]
+    unsafe {
+        win::FlushConsoleInputBuffer(win::GetStdHandle(win::STD_INPUT_HANDLE));
+    }
+    #[cfg(unix)]
+    unsafe {
+        libc::tcflush(libc::STDIN_FILENO, libc::TCIFLUSH);
+    }
+}
+
 pub fn ler_tecla(ms: u32) -> Option<char> {
     #[cfg(windows)]
     unsafe {

@@ -23,10 +23,17 @@ public sealed class App : Application
         Styles.Add(new FluentTheme());
     }
 
+    /// <summary>O ícone do programa (o mesmo do icon.ico).</summary>
+    public static Bitmap? IconeBitmap()
+    {
+        try { return new Bitmap(AssetLoader.Open(new Uri("avares://AutoTEC-CSharp/Assets/icone.png"))); }
+        catch { return null; }
+    }
+
     public static WindowIcon? IconeJanela()
     {
-        try { return new WindowIcon(new Bitmap(AssetLoader.Open(new Uri("avares://AutoTEC-CSharp/Assets/app_icon.png")))); }
-        catch { return null; }
+        var b = IconeBitmap();
+        return b is null ? null : new WindowIcon(b);
     }
 
     public override void OnFrameworkInitializationCompleted()

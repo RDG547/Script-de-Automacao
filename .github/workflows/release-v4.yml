@@ -108,8 +108,8 @@ jobs:
         run: |
           mkdir -p AppDir/usr/bin
           cp -r dist/AutoTEC_Plus_${{ needs.versao.outputs.versao }}_Python/* AppDir/usr/bin/
-          if [ -f "recursos/app_icon.png" ]; then
-            cp "recursos/app_icon.png" "AppDir/AutoTEC_Plus_${{ needs.versao.outputs.versao }}_Python.png"
+          if [ -f "recursos/icone.png" ]; then
+            cp "recursos/icone.png" "AppDir/AutoTEC_Plus_${{ needs.versao.outputs.versao }}_Python.png"
           else
             cp "icon.ico" "AppDir/AutoTEC_Plus_${{ needs.versao.outputs.versao }}_Python.png"
           fi

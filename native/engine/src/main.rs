@@ -23,7 +23,7 @@ use std::sync::atomic::Ordering;
 use console::{AMARELO, RESET, VERMELHO};
 use controle::CONTROLE;
 
-pub const VERSAO: &str = "5.1.1";
+pub const VERSAO: &str = "5.1.2";
 
 /// Comandos vindos da interface gráfica (botões Pular etapa / Cancelar).
 fn ouvir_interface() {

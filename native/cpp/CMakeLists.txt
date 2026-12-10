@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(AutoTEC VERSION 5.1.1 LANGUAGES CXX)
+project(AutoTEC VERSION 5.1.2 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -11,7 +11,7 @@ qt_add_resources(AutoTEC-Cpp "recursos"
   BASE "${CMAKE_CURRENT_SOURCE_DIR}/../../recursos"
   FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/../../recursos/fontes/AutoTEC-Icons.ttf"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../recursos/app_icon.png")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../recursos/icone.png")
 target_link_libraries(AutoTEC-Cpp PRIVATE Qt6::Widgets)
 if(MSVC)
   target_compile_options(AutoTEC-Cpp PRIVATE /utf-8)

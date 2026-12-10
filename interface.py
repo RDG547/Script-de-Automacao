@@ -298,7 +298,8 @@ def main(page: ft.Page):
         page.window.height = win_cfg.get("height", 820)
         page.window.min_width = win_cfg.get("min_width", 900)
         page.window.min_height = win_cfg.get("min_height", 620)
-        icon_path = os.path.join(BASE_DIR, "icon.ico")
+        page.window.maximized = True  # A interface já abre maximizada
+        icon_path = os.path.join(BASE_DIR, "icon.ico" if IS_WINDOWS else os.path.join("recursos", "icone.png"))
         if os.path.exists(icon_path):
             try:
                 page.window.icon = icon_path
@@ -346,6 +347,7 @@ def main(page: ft.Page):
                 return
             threading.Thread(target=backend.executar_acao_por_id, args=(chave, *args),
                              kwargs={"perfil": perfil}, daemon=True).start()
+            page.run_task(_rolar_para_o_progresso)
         if chave not in ("script_completo", "instalar_softwares", "atualizar_sistema", "desempenho_completo"):
             executar()
             return
@@ -431,6 +433,7 @@ def main(page: ft.Page):
     btn_pular = ft.OutlinedButton("Pular etapa", icon=Icons.SKIP_NEXT_ROUNDED, on_click=pular_etapa)
     btn_cancelar = ft.Button("Cancelar", icon=Icons.STOP_ROUNDED, bgcolor=ERROR, color="#ffffff", on_click=cancelar_acao)
 
+    CHAVE_PROGRESSO = ft.ScrollKey("painel_progresso")
     painel_progresso = ft.Container(
         content=ft.Column(
             [
@@ -453,6 +456,7 @@ def main(page: ft.Page):
         padding=16,
         border=ft.Border.all(1, BORDA),
         visible=False,
+        key=CHAVE_PROGRESSO,
     )
 
     def atualizar_painel_progresso() -> bool:
@@ -774,7 +778,7 @@ def main(page: ft.Page):
             [
                 ft.Row(
                     [
-                        cabecalho("Instalação de Softwares", "Os mesmos programas do modo Terminal (Chocolatey → Winget → instalador oficial)."),
+                        cabecalho("Instalação de Softwares", "Os mesmos programas do modo Terminal."),
                         ft.Row([
                             ft.OutlinedButton("Marcar todos", on_click=lambda _: marcar_todos(True)),
                             ft.OutlinedButton("Limpar", on_click=lambda _: marcar_todos(False)),
@@ -852,7 +856,8 @@ def main(page: ft.Page):
     # Uma única área com rolagem: a aba atual e, logo abaixo, o Console. No
     # Dashboard isso deixa Painel de Controle, Ações Rápidas, Ativação e Console
     # na mesma parte da tela (o que não couber fica mais para baixo, na rolagem).
-    area_rolagem = ft.Column([conteudo_principal, painel_console], spacing=16,
+    # A barra de progresso da etapa fica nessa mesma área, logo acima do Console.
+    area_rolagem = ft.Column([conteudo_principal, painel_progresso, painel_console], spacing=16,
                              scroll=ft.ScrollMode.AUTO, expand=True)
     botoes_menu = {}
     mapa_views = {
@@ -862,6 +867,14 @@ def main(page: ft.Page):
         "atualizar": view_atualizar,
         "desempenho": view_desempenho,
     }
+
+    async def _rolar_para_o_progresso():
+        # Leva a tela até a barra de progresso (fica logo acima do Console).
+        await asyncio.sleep(0.8)
+        try:
+            await area_rolagem.scroll_to(scroll_key=CHAVE_PROGRESSO, duration=300)
+        except Exception:
+            pass
 
     async def _rolar_para_o_topo():
         try:
@@ -917,11 +930,20 @@ def main(page: ft.Page):
 
     status_global_txt = ft.Text("Sistema pronto", size=12, color=TEXT_MUTED)
 
+    def logo_app():
+        """Ícone do programa (o mesmo do icon.ico) no topo da barra lateral."""
+        caminho = os.path.join(BASE_DIR, "recursos", "icone.png")
+        try:
+            with open(caminho, "rb") as f:
+                return ft.Image(src=f.read(), width=34, height=34)
+        except OSError:
+            return ft.Icon(Icons.BUILD_CIRCLE, color=PRIMARY, size=32)
+
     sidebar = ft.Container(
         content=ft.Column(
             [
                 ft.Container(
-                    content=ft.Row([ft.Icon(Icons.BUILD_CIRCLE, color=PRIMARY, size=32),
+                    content=ft.Row([logo_app(),
                                     ft.Column([ft.Text(NOME_APP, size=17, weight=ft.FontWeight.BOLD, color="#ffffff"),
                                                ft.Text(f"v{VERSAO}", size=11, color=SECONDARY)], spacing=0)], spacing=10),
                     padding=ft.Padding.only(left=12, right=12, top=16, bottom=20),
@@ -947,7 +969,7 @@ def main(page: ft.Page):
             [
                 sidebar,
                 ft.Container(
-                    content=ft.Column([area_rolagem, painel_progresso], spacing=12, expand=True),
+                    content=area_rolagem,
                     expand=True,
                     padding=20,
                 ),

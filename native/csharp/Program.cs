@@ -1,4 +1,4 @@
-// AutoTEC Plus v5.1.1 — versão C# (interface Avalonia).
+// AutoTEC Plus v5.1.2 — versão C# (interface Avalonia).
 //
 // A interface tem o mesmo visual da versão Python/Flet (cores, ícones Material,
 // botões arredondados, animações). Todo o trabalho é feito pelo motor nativo
@@ -11,7 +11,7 @@ namespace AutoTEC;
 
 internal static class Program
 {
-    public const string Versao = "5.1.1";
+    public const string Versao = "5.1.2";
 
     /// <summary>Escolhido "Terminal / CMD" na janela inicial.</summary>
     public static bool ModoTerminal;
@@ -32,12 +32,57 @@ internal static class Program
             }
             catch (Exception e) { Console.Error.WriteLine("Permissão de administrador negada ou cancelada: " + e.Message); return 1; }
         }
+        if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("AUTOTEC_SEM_ELEVAR") is null && geteuid() != 0)
+        {
+            int? codigoRoot = ReabrirComoRoot(args);
+            if (codigoRoot is int c) return c;
+        }
         if (args.Contains("--terminal")) return Motor.RodarTerminal();
 
         App.AbrirDiretoNoPainel = args.Contains("--gui");
         int codigo = AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace()
             .StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
         return ModoTerminal ? Motor.RodarTerminal() : codigo;
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    static extern uint geteuid();
+
+    static string? NoPath(string programa) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':', StringSplitOptions.RemoveEmptyEntries)
+            .Select(d => Path.Combine(d, programa)).FirstOrDefault(File.Exists);
+
+    /// <summary>
+    /// Linux: reabre como root pelo pkexec (igual à versão Python). No AppImage o
+    /// root não enxerga a montagem FUSE do usuário, então reabre o próprio
+    /// .AppImage extraindo para a pasta temporária.
+    /// </summary>
+    static int? ReabrirComoRoot(string[] args)
+    {
+        string? programa = NoPath("pkexec") ?? NoPath("sudo");
+        if (programa is null) return null;
+        string? appimage = Environment.GetEnvironmentVariable("APPIMAGE");
+        bool ehAppImage = appimage is not null && File.Exists(appimage);
+        string exe = ehAppImage ? appimage! : Environment.ProcessPath!;
+        var psi = new ProcessStartInfo(programa) { UseShellExecute = false };
+        if (programa.EndsWith("sudo")) psi.ArgumentList.Add("--");
+        psi.ArgumentList.Add("env");
+        string casa = Environment.GetEnvironmentVariable("HOME") ?? "";
+        psi.ArgumentList.Add("DISPLAY=" + (Environment.GetEnvironmentVariable("DISPLAY") ?? ":0"));
+        psi.ArgumentList.Add("XAUTHORITY=" + (Environment.GetEnvironmentVariable("XAUTHORITY") ?? casa + "/.Xauthority"));
+        foreach (var fixo in new[] { "GDK_BACKEND=x11", "NO_AT_BRIDGE=1", "AUTOTEC_SEM_ELEVAR=1" }) psi.ArgumentList.Add(fixo);
+        foreach (var v in new[] { "LANG", "LC_ALL", "TERM", "COLORTERM" })
+            if (Environment.GetEnvironmentVariable(v) is { } valor) psi.ArgumentList.Add($"{v}={valor}");
+        if (ehAppImage) psi.ArgumentList.Add("APPIMAGE_EXTRACT_AND_RUN=1");
+        psi.ArgumentList.Add(exe);
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        try
+        {
+            using var p = Process.Start(psi)!;
+            p.WaitForExit();
+            return p.ExitCode;
+        }
+        catch (Exception e) { Console.Error.WriteLine("Não foi possível obter permissão de root: " + e.Message); return 1; }
     }
 }
 

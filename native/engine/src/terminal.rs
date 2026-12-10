@@ -100,7 +100,7 @@ fn executar_acao_por_id(acao: &str, apps: &[String]) -> Result<&'static str, Sem
     let mut perfil = "equilibrado";
     if acoes::usa_perfil(acao) {
         match escolher_perfil()? {
-            None => return Ok("cancelado"),
+            None => return Ok("voltou"),
             Some(p) => perfil = p,
         }
         console::imprimir(&format!("Modo escolhido: {}", acoes::nome_perfil(perfil)));
@@ -110,6 +110,17 @@ fn executar_acao_por_id(acao: &str, apps: &[String]) -> Result<&'static str, Sem
         acoes::som_conclusao(false);
     }
     Ok(fim.estado)
+}
+
+/// Roda a ação escolhida no menu e, se ela chegou a rodar, volta ao MENU
+/// PRINCIPAL (inclusive quando veio de um submenu). Igual ao script.py.
+fn acao_do_menu(acao: &str, apps: &[String]) -> Result<bool, SemEntrada> {
+    if executar_acao_por_id(acao, apps)? == "voltou" {
+        return Ok(false);
+    }
+    plataforma::descartar_entrada_pendente();
+    console::imprimir(&format!("\n{CINZA}↩ Voltando ao menu principal...{RESET}"));
+    Ok(true)
 }
 
 fn todos_os_apps() -> Vec<String> {
@@ -139,17 +150,17 @@ fn menu_interativo() -> Result<(), SemEntrada> {
         let opcao = perguntar(&format!("{lb}Escolha uma opção (1-7): {RESET}"))?;
         match opcao.as_str() {
             "1" => {
-                executar_acao_por_id("script_completo", &[])?;
+                acao_do_menu("script_completo", &[])?;
             }
             "2" => {
-                executar_acao_por_id("ativar_windows", &[])?;
+                acao_do_menu("ativar_windows", &[])?;
             }
             "3" => {
-                executar_acao_por_id("ativar_office", &[])?;
+                acao_do_menu("ativar_office", &[])?;
             }
             "4" => menu_softwares()?,
             "5" => {
-                executar_acao_por_id("atualizar_sistema", &[])?;
+                acao_do_menu("atualizar_sistema", &[])?;
             }
             "6" => menu_desempenho()?,
             "7" => {
@@ -184,7 +195,9 @@ fn menu_softwares() -> Result<(), SemEntrada> {
         let sub = perguntar(&format!("{lb}Escolha uma opção (1-3): {RESET}"))?;
         match sub.as_str() {
             "1" => {
-                executar_acao_por_id("instalar_softwares", &todos_os_apps())?;
+                if acao_do_menu("instalar_softwares", &todos_os_apps())? {
+                    return Ok(());
+                }
             }
             "2" => {
                 console::imprimir(&format!("\n{lb}Softwares disponíveis:{RESET}"));
@@ -228,7 +241,9 @@ fn menu_softwares() -> Result<(), SemEntrada> {
                     continue;
                 }
                 if !escolhidos.is_empty() {
-                    executar_acao_por_id("instalar_softwares", &escolhidos)?;
+                    if acao_do_menu("instalar_softwares", &escolhidos)? {
+                        return Ok(());
+                    }
                 }
             }
             "3" => return Ok(()),
@@ -252,13 +267,19 @@ fn menu_desempenho() -> Result<(), SemEntrada> {
         let opcao = perguntar(&format!("{lb}Escolha uma opção (1-4): {RESET}"))?;
         match opcao.as_str() {
             "1" => {
-                executar_acao_por_id("desempenho_completo", &[])?;
+                if acao_do_menu("desempenho_completo", &[])? {
+                    return Ok(());
+                }
             }
             "2" => {
-                executar_acao_por_id("desativar_servicos", &[])?;
+                if acao_do_menu("desativar_servicos", &[])? {
+                    return Ok(());
+                }
             }
             "3" => {
-                executar_acao_por_id("aparencia", &[])?;
+                if acao_do_menu("aparencia", &[])? {
+                    return Ok(());
+                }
             }
             "4" => return Ok(()),
             _ => console::imprimir(&format!("{VERMELHO}✗ Opção inválida. Por favor, tente novamente.{RESET}")),

@@ -96,6 +96,7 @@ internal sealed class Painel : Window
         Height = 820;
         MinWidth = 900;
         MinHeight = 620;
+        WindowState = WindowState.Maximized; // Já abre maximizada (como a versão Python)
         Background = Tema.B(Tema.Fundo);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
@@ -103,7 +104,10 @@ internal sealed class Painel : Window
 
         // ------------------------------------------------ barra lateral
         var lateral = new DockPanel { Margin = new Thickness(10) };
-        var logo = Ui.Linha(10, Ui.Icone(Ic.BuildCircle, 32, Tema.Primaria),
+        Control marca = App.IconeBitmap() is { } bmp
+            ? new Image { Source = bmp, Width = 34, Height = 34 }
+            : Ui.Icone(Ic.BuildCircle, 32, Tema.Primaria);
+        var logo = Ui.Linha(10, marca,
             Ui.Coluna(0, Ui.Texto("AutoTEC Plus", 17, Colors.White, FontWeight.Bold), Ui.Texto("v" + Program.Versao, 11, Tema.Secundaria)));
         logo.Margin = new Thickness(12, 16, 12, 20);
         DockPanel.SetDock(logo, Dock.Top);
@@ -131,13 +135,13 @@ internal sealed class Painel : Window
         painelProgresso = MontarProgresso();
 
         // ------------------------------------------------ conteúdo
+        // Página, barra de progresso (logo acima do Console) e Console na mesma rolagem
         areaRolagem.Children.Add(paginaAtual);
+        areaRolagem.Children.Add(painelProgresso);
         areaRolagem.Children.Add(consoleCartao);
         rolagem.Content = areaRolagem;
-        var conteudo = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Margin = new Thickness(20) };
+        var conteudo = new Grid { Margin = new Thickness(20) };
         conteudo.Children.Add(rolagem);
-        Grid.SetRow(painelProgresso, 1);
-        conteudo.Children.Add(painelProgresso);
 
         var raiz = new Grid { ColumnDefinitions = new ColumnDefinitions("235,*") };
         raiz.Children.Add(barraLateral);
@@ -327,8 +331,8 @@ internal sealed class Painel : Window
         DockPanel.SetDock(acoesTopo, Dock.Right);
         topo.Children.Add(acoesTopo);
         topo.Children.Add(Ui.Cabecalho("Instalação de Softwares", Windows
-            ? "Os mesmos programas do modo Terminal (Winget → Chocolatey → instalador oficial)."
-            : "Os mesmos programas do modo Terminal (gerenciador de pacotes do Linux)."));
+            ? "Os mesmos programas do modo Terminal."
+            : "Os mesmos programas do modo Terminal."));
 
         var grade = new WrapPanel { Margin = new Thickness(0, 0, 0, -12) };
         foreach (var p in Programas)
@@ -517,7 +521,8 @@ internal sealed class Painel : Window
     {
         consoleExpandido = !consoleExpandido;
         paginaAtual.IsVisible = !consoleExpandido;
-        consoleCartao.Height = consoleExpandido ? Math.Max(320, rolagem.Bounds.Height - 4) : 392;
+        double progresso = painelProgresso.IsVisible ? painelProgresso.Bounds.Height + 16 : 0;
+        consoleCartao.Height = consoleExpandido ? Math.Max(320, rolagem.Bounds.Height - 4 - progresso) : 392;
         botaoExpandir.Glifo = consoleExpandido ? Ic.CloseFull : Ic.OpenFull;
         rolagem.Offset = new Vector(0, 0);
         Dispatcher.UIThread.Post(() => consoleRolagem.ScrollToEnd(), DispatcherPriority.Background);

@@ -450,7 +450,8 @@ def rodar(cmd, *, capture_output: bool = False, text: bool = False, timeout: Opt
           shell: bool = False, encoding=None, errors=None, input=None,
           ao_ler_linha: Optional[Callable[[str], None]] = None, mostrar_saida: bool = False,
           prefixo_saida: str = "   │ ", porcentagem_da_saida: bool = False,
-          ao_aguardar: Optional[Callable[[], None]] = None) -> subprocess.CompletedProcess:
+          ao_aguardar: Optional[Callable[[], None]] = None,
+          detalhe_fixo: Optional[str] = None) -> subprocess.CompletedProcess:
     """
     Substituto do subprocess.run que pode ser interrompido por "pular" ou
     "cancelar" (mata o processo e os filhos na hora).
@@ -458,7 +459,8 @@ def rodar(cmd, *, capture_output: bool = False, text: bool = False, timeout: Opt
     Com `mostrar_saida=True` ou `ao_ler_linha`, a saída aparece ao vivo, linha a
     linha (e conta como "atividade" no progresso). Linhas que o programa
     sobrescreve com \\r (barras de progresso de choco/winget/apt) viram o detalhe
-    da etapa em vez de encher o console.
+    da etapa em vez de encher o console. Com `detalhe_fixo`, o detalhe mostra
+    esse texto (e não a linha do programa), mas a porcentagem continua andando.
     """
     ao_vivo = mostrar_saida or ao_ler_linha is not None
     kwargs = {"cwd": cwd, "env": env, "shell": shell}
@@ -499,7 +501,7 @@ def rodar(cmd, *, capture_output: bool = False, text: bool = False, timeout: Opt
             controle.checar()
         if ao_vivo:
             saida = _acompanhar_ao_vivo(processo, inicio, timeout, ao_ler_linha, mostrar_saida,
-                                        prefixo_saida, porcentagem_da_saida, ao_aguardar)
+                                        prefixo_saida, porcentagem_da_saida, ao_aguardar, detalhe_fixo)
             if text or encoding or capture_output:
                 out = saida
             else:
@@ -536,7 +538,7 @@ def rodar(cmd, *, capture_output: bool = False, text: bool = False, timeout: Opt
 
 
 def _acompanhar_ao_vivo(processo, inicio, timeout, ao_ler_linha, mostrar_saida, prefixo, usar_pct,
-                        ao_aguardar=None) -> str:
+                        ao_aguardar=None, detalhe_fixo=None) -> str:
     fila: "queue.Queue" = queue.Queue()
 
     def leitor():
@@ -576,9 +578,9 @@ def _acompanhar_ao_vivo(processo, inicio, timeout, ao_ler_linha, mostrar_saida, 
             linha = _RE_ANSI.sub("", _decodificar(bruto)).rstrip()
             if linha.strip():
                 progresso.atividade()
-                if transitoria:
+                if transitoria or detalhe_fixo:
                     # Barra de progresso do próprio programa: vira o detalhe da etapa
-                    detalhe = linha.strip()[-90:]
+                    detalhe = detalhe_fixo or linha.strip()[-90:]
                     fr = None
                     if usar_pct:
                         m = _RE_PCT.search(linha)
@@ -588,7 +590,7 @@ def _acompanhar_ao_vivo(processo, inicio, timeout, ao_ler_linha, mostrar_saida, 
                             except ValueError:
                                 fr = None
                     progresso.atualizar(fracao=fr, detalhe=detalhe)
-                else:
+                if not transitoria:
                     linhas.append(linha)
                     if mostrar_saida:
                         print(f"{CINZA}{prefixo}{linha}{RESET}")

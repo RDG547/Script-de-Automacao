@@ -171,6 +171,11 @@ pub fn protocolo(linha: &str) {
 // hora em verde, " - " e a mensagem (branca, amarela em aviso, vermelha em erro)
 // ---------------------------------------------------------------------------
 
+/// Só no arquivo de log (como o logging.debug do Python): não aparece no console.
+pub fn depurar(msg: &str) {
+    registrar_no_log(&format!("{} - DEBUG - {msg}\n", plataforma::hora_local()));
+}
+
 pub fn info(msg: &str) {
     imprimir(&format!("{VERDE}{}{RESET} - {BRANCO_CLARO}{msg}{RESET}", plataforma::hora_local()));
 }

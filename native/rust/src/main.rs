@@ -1,4 +1,4 @@
-//! AutoTEC Plus v5.1.1 — versão Rust (interface Slint).
+//! AutoTEC Plus v5.1.2 — versão Rust (interface Slint).
 //!
 //! A interface tem o mesmo visual da versão Python/Flet. Todo o trabalho é
 //! feito pelo motor nativo (autotec-engine, embutido neste executável): no modo
@@ -18,7 +18,7 @@ use std::time::Duration;
 
 slint::include_modules!();
 
-const VERSAO: &str = "5.1.1";
+const VERSAO: &str = "5.1.2";
 const MAX_LINHAS_CONSOLE: usize = 2500;
 const ALTURA_LINHA: f32 = 18.0;
 
@@ -84,8 +84,42 @@ fn garantir_admin(args: &[String]) {
     std::process::exit(if r > 32 { 0 } else { 1 });
 }
 
+/// Linux: reabre o programa como root pelo pkexec (como a versão Python).
+/// No AppImage, o root não enxerga a montagem FUSE do usuário: reabre o
+/// próprio .AppImage extraindo para a pasta temporária.
 #[cfg(not(windows))]
-fn garantir_admin(_args: &[String]) {}
+fn garantir_admin(args: &[String]) {
+    use std::os::unix::fs::MetadataExt;
+    let root = std::fs::metadata("/proc/self").map(|m| m.uid() == 0).unwrap_or(false);
+    if root || std::env::var_os("AUTOTEC_SEM_ELEVAR").is_some() {
+        return;
+    }
+    let no_path = |p: &str| std::env::var_os("PATH").map(|v| std::env::split_paths(&v).any(|d| d.join(p).is_file())).unwrap_or(false);
+    let programa = if no_path("pkexec") { "pkexec" } else if no_path("sudo") { "sudo" } else { return };
+    let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file());
+    let exe = appimage.clone().or_else(|| std::env::current_exe().ok()).expect("executável");
+    let mut c = Command::new(programa);
+    if programa == "sudo" {
+        c.arg("--");
+    }
+    c.arg("env");
+    let casa = std::env::var("HOME").unwrap_or_default();
+    let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
+    let xauth = std::env::var("XAUTHORITY").unwrap_or_else(|_| format!("{casa}/.Xauthority"));
+    c.arg(format!("DISPLAY={display}")).arg(format!("XAUTHORITY={xauth}"));
+    c.args(["GDK_BACKEND=x11", "NO_AT_BRIDGE=1", "AUTOTEC_SEM_ELEVAR=1"]);
+    for var in ["LANG", "LC_ALL", "TERM", "COLORTERM"] {
+        if let Ok(v) = std::env::var(var) {
+            c.arg(format!("{var}={v}"));
+        }
+    }
+    if appimage.is_some() {
+        c.arg("APPIMAGE_EXTRACT_AND_RUN=1");
+    }
+    c.arg(exe).args(args);
+    let codigo = c.status().ok().and_then(|s| s.code()).unwrap_or(1);
+    std::process::exit(codigo);
+}
 
 fn eh_admin() -> bool {
     comando_motor()
@@ -323,6 +357,7 @@ fn main() -> Result<(), slint::PlatformError> {
         launcher.on_interface_grafica(move || {
             if let Some(u) = u.upgrade() {
                 let _ = u.show();
+                u.window().set_maximized(true);
             }
             if let Some(l) = l.upgrade() {
                 let _ = l.hide();
@@ -682,8 +717,11 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    // A interface já abre maximizada (como a versão Python)
+    ui.window().set_maximized(true);
     if args.iter().any(|a| a == "--gui") {
         ui.show()?;
+        ui.window().set_maximized(true);
     } else {
         launcher.show()?;
     }

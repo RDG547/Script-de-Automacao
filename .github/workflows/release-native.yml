@@ -217,8 +217,8 @@ jobs:
           make_appdir() {
             lang="$1"; appdir="$2"
             mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/256x256/apps"
-            cp recursos/app_icon.png "$appdir/usr/share/icons/hicolor/256x256/apps/autotec.png"
-            cp recursos/app_icon.png "$appdir/autotec.png"
+            cp recursos/icone.png "$appdir/usr/share/icons/hicolor/256x256/apps/autotec.png"
+            cp recursos/icone.png "$appdir/autotec.png"
             cat > "$appdir/usr/share/applications/autotec.desktop" <<EOF
           [Desktop Entry]
           Type=Application
@@ -251,7 +251,8 @@ jobs:
           cp -L /usr/lib/x86_64-linux-gnu/libQt6Core.so* /usr/lib/x86_64-linux-gnu/libQt6Gui.so* /usr/lib/x86_64-linux-gnu/libQt6Widgets.so* /usr/lib/x86_64-linux-gnu/libQt6DBus.so* AppDirCpp/usr/lib/ 2>/dev/null || true
           cp -rL /usr/lib/x86_64-linux-gnu/qt6/plugins/platforms/. AppDirCpp/usr/plugins/platforms/
           for f in AppDirCpp/usr/bin/autotec-ui AppDirCpp/usr/plugins/platforms/libqxcb.so; do
-            for lib in $(ldd "$f" 2>/dev/null | awk '{print $3}' | grep '^/'); do cp -nL "$lib" AppDirCpp/usr/lib/ 2>/dev/null || true; done
+            # glibc fica de fora (como no AppImage padrão): vem sempre do sistema
+            for lib in $(ldd "$f" 2>/dev/null | awk '{print $3}' | grep '^/' | grep -vE '/(libc|libm|libdl|libpthread|librt|libresolv|ld-linux[^/]*)\.so'); do cp -nL "$lib" AppDirCpp/usr/lib/ 2>/dev/null || true; done
           done
           cat > AppDirCpp/AppRun <<'EOS'
           #!/bin/sh
@@ -270,7 +271,7 @@ jobs:
             true
           done
           for lang in Rust CSharp Cpp; do
-            printf '7\n' | APPDIR="$PWD/AppDir$lang" QT_QPA_PLATFORM=offscreen timeout -k 5 60 "AppDir$lang/AppRun" --terminal > "/tmp/out-$lang.txt" 2>&1 || true
+            printf '7\n' | AUTOTEC_SEM_ELEVAR=1 APPDIR="$PWD/AppDir$lang" QT_QPA_PLATFORM=offscreen timeout -k 5 60 "AppDir$lang/AppRun" --terminal > "/tmp/out-$lang.txt" 2>&1 || true
             grep -q "MENU PRINCIPAL" "/tmp/out-$lang.txt" || { echo "$lang terminal sem motor"; cat "/tmp/out-$lang.txt"; exit 1; }
           done
           ls -la release_assets

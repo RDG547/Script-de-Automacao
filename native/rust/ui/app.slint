@@ -1,4 +1,4 @@
-// AutoTEC Plus v5.1.1 — interface Rust (Slint), no mesmo visual da versão
+// AutoTEC Plus v5.1.2 — interface Rust (Slint), no mesmo visual da versão
 // Python/Flet: mesmas cores, ícones (Material Icons), botões arredondados,
 // cartões, barras animadas, console colorido e painel de progresso.
 
@@ -308,12 +308,12 @@ component CartaoAtivacao inherits Cartao {
 // ---------------------------------------------------------------------------
 
 export component Launcher inherits Window {
-    in property <string> versao: "5.1.1";
+    in property <string> versao: "5.1.2";
     in property <bool> admin: true;
     callback interface-grafica();
     callback terminal();
     title: "AutoTEC Plus v" + versao + " - Modo de Inicialização";
-    icon: @image-url("../../../recursos/app_icon.png");
+    icon: @image-url("../../../recursos/icone.png");
     width: 520px;
     height: 340px;
     background: #121324;
@@ -361,7 +361,7 @@ export component Launcher inherits Window {
 // ---------------------------------------------------------------------------
 
 export component Dashboard inherits Window {
-    in property <string> versao: "5.1.1";
+    in property <string> versao: "5.1.2";
     in property <bool> admin;
     in property <string> so-nome: "Windows";
     in property <bool> windows: true;
@@ -413,7 +413,7 @@ export component Dashboard inherits Window {
     property <length> largura-caractere: medidor.preferred-width / 20;
 
     title: "AutoTEC Plus v" + versao + " - Automação Multiplataforma";
-    icon: @image-url("../../../recursos/app_icon.png");
+    icon: @image-url("../../../recursos/icone.png");
     preferred-width: 1200px;
     preferred-height: 820px;
     min-width: 900px;
@@ -436,7 +436,7 @@ export component Dashboard inherits Window {
                     padding-bottom: 20px;
                     spacing: 10px;
                     alignment: start;
-                    Icone { text: Ic.build-circle; color: Tema.primaria; font-size: 32px; }
+                    Image { source: @image-url("../../../recursos/icone.png"); width: 34px; height: 34px; }
                     VerticalLayout {
                         alignment: center;
                         Text { text: "AutoTEC Plus"; color: white; font-size: 17px; font-weight: 700; }
@@ -582,7 +582,7 @@ export component Dashboard inherits Window {
                         HorizontalLayout {
                             Cabecalho {
                                 titulo: "Instalação de Softwares";
-                                subtitulo: windows ? "Os mesmos programas do modo Terminal (Winget → Chocolatey → instalador oficial)." : "Os mesmos programas do modo Terminal (gerenciador de pacotes do Linux).";
+                                subtitulo: "Os mesmos programas do modo Terminal.";
                                 horizontal-stretch: 1;
                             }
                             HorizontalLayout {
@@ -719,9 +719,57 @@ export component Dashboard inherits Window {
                         }
                     }
 
+                    // ---------- Painel de progresso (logo acima do Console, em todas as abas)
+                    if prog-visivel: Cartao {
+                        property <color> cor-estado: prog-estado == "executando" ? Tema.primaria : prog-estado == "concluido" ? Tema.sucesso : prog-estado == "erro" ? Tema.erro : Tema.aviso;
+                        property <color> cor-barra: prog-estado == "erro" ? Tema.erro : (prog-estado == "cancelado" || prog-estado == "aviso") ? Tema.aviso : #16C60C;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Icone {
+                                    text: Ic.autorenew;
+                                    color: Tema.primaria;
+                                    font-size: 20px;
+                                }
+                                Text { text: prog-titulo; color: white; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Chip {
+                                        cor: cor-estado;
+                                        texto: prog-estado == "executando" ? "EM ANDAMENTO" : prog-estado == "concluido" ? "CONCLUÍDO" : prog-estado == "aviso" ? "CONCLUÍDO COM FALHAS" : prog-estado == "cancelado" ? "CANCELADO" : "ERRO";
+                                    }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                if prog-estado == "executando": BotaoContorno { texto: "Pular etapa"; icone: Ic.skip-next; altura: 40px; clicked => { root.pular(); } }
+                                if prog-estado == "executando": BotaoCheio { texto: "Cancelar"; icone: Ic.stop; cor: Tema.erro; cor-texto: white; altura: 40px; clicked => { root.cancelar(); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text {
+                                    width: 80px;
+                                    text: prog-pct < 0 ? "..." : round(prog-pct) + "%";
+                                    color: #16C60C;
+                                    font-size: 22px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    Barra { valor: prog-pct < 0 ? -1 : prog-pct / 100; cor: cor-barra; height: 10px; raio: 5px; }
+                                }
+                            }
+                            Text { text: prog-caminho; color: white; font-size: 13px; wrap: word-wrap; }
+                            if prog-detalhe != "": Text { text: prog-detalhe; color: Tema.muted; font-size: 12px; wrap: word-wrap; }
+                            Text { text: prog-tempos; color: prog-tempos-aviso ? Tema.aviso : Tema.muted; font-size: 12px; wrap: word-wrap; }
+                        }
+                    }
+
                     // ---------- Console (igual ao modo Terminal)
                     Cartao {
-                        height: console-expandido ? max(320px, area.visible-height - 4px) : 392px;
+                        height: console-expandido ? max(320px, area.visible-height - 4px - (prog-visivel ? 196px : 0px)) : 392px;
                         animate height { duration: 250ms; easing: ease-in-out; }
                         VerticalLayout {
                             padding: 12px;
@@ -766,54 +814,6 @@ export component Dashboard inherits Window {
                             }
                         }
                     }
-                }
-            }
-
-            // ---------- Painel de progresso (visível em todas as abas)
-            if prog-visivel: Cartao {
-                property <color> cor-estado: prog-estado == "executando" ? Tema.primaria : prog-estado == "concluido" ? Tema.sucesso : prog-estado == "erro" ? Tema.erro : Tema.aviso;
-                property <color> cor-barra: prog-estado == "erro" ? Tema.erro : (prog-estado == "cancelado" || prog-estado == "aviso") ? Tema.aviso : #16C60C;
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 6px;
-                    HorizontalLayout {
-                        spacing: 10px;
-                        Icone {
-                            text: Ic.autorenew;
-                            color: Tema.primaria;
-                            font-size: 20px;
-                        }
-                        Text { text: prog-titulo; color: white; font-size: 15px; font-weight: 700; vertical-alignment: center; }
-                        VerticalLayout {
-                            alignment: center;
-                            Chip {
-                                cor: cor-estado;
-                                texto: prog-estado == "executando" ? "EM ANDAMENTO" : prog-estado == "concluido" ? "CONCLUÍDO" : prog-estado == "aviso" ? "CONCLUÍDO COM FALHAS" : prog-estado == "cancelado" ? "CANCELADO" : "ERRO";
-                            }
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        if prog-estado == "executando": BotaoContorno { texto: "Pular etapa"; icone: Ic.skip-next; altura: 40px; clicked => { root.pular(); } }
-                        if prog-estado == "executando": BotaoCheio { texto: "Cancelar"; icone: Ic.stop; cor: Tema.erro; cor-texto: white; altura: 40px; clicked => { root.cancelar(); } }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            width: 80px;
-                            text: prog-pct < 0 ? "..." : round(prog-pct) + "%";
-                            color: #16C60C;
-                            font-size: 22px;
-                            font-weight: 700;
-                            vertical-alignment: center;
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            horizontal-stretch: 1;
-                            Barra { valor: prog-pct < 0 ? -1 : prog-pct / 100; cor: cor-barra; height: 10px; raio: 5px; }
-                        }
-                    }
-                    Text { text: prog-caminho; color: white; font-size: 13px; wrap: word-wrap; }
-                    if prog-detalhe != "": Text { text: prog-detalhe; color: Tema.muted; font-size: 12px; wrap: word-wrap; }
-                    Text { text: prog-tempos; color: prog-tempos-aviso ? Tema.aviso : Tema.muted; font-size: 12px; wrap: word-wrap; }
                 }
             }
         }
