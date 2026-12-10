@@ -10,6 +10,26 @@ function Emitir([string]$Tipo, [object[]]$Campos) {
 }
 
 try {
+    # Optional updates: apply only on a supported, locally managed Windows edition.
+    try {
+        $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+        $os = Get-CimInstance Win32_OperatingSystem
+        $computer = Get-CimInstance Win32_ComputerSystem
+        $join = (& dsregcmd.exe /status | Out-String)
+        $local = (-not $computer.PartOfDomain) -and ($join -match 'AzureAdJoined\s*:\s*NO') -and ($join -match 'DomainJoined\s*:\s*NO') -and ($join -notmatch '(EnterpriseJoined|WorkplaceJoined)\s*:\s*YES')
+        $enrollments = @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Enrollments' -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue).ProviderID })
+        $existing = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+        $supported = ([int]$os.BuildNumber -ge 19045) -and ($os.Caption -match 'Pro|Enterprise|Education|IoT')
+        if ($local -and $enrollments.Count -eq 0 -and $supported -and $null -eq $existing.SetAllowOptionalContent -and $null -eq $existing.AllowOptionalContent -and $null -eq $existing.WUServer) {
+            New-Item -Path $key -Force | Out-Null
+            New-ItemProperty -LiteralPath $key -Name SetAllowOptionalContent -PropertyType DWord -Value 2 -Force | Out-Null
+            Emitir 'POLITICA' @('Atualizacoes opcionais habilitadas localmente')
+        } else {
+            Emitir 'POLITICA' @('Politica existente preservada; buscando opcionais oferecidos')
+        }
+    } catch {
+        Emitir 'POLITICA' @('Politica nao alterada; buscando opcionais oferecidos')
+    }
     $sessao = New-Object -ComObject Microsoft.Update.Session
     try { $sessao.ClientApplicationID = 'AutoTEC Plus' } catch {}
     $buscador = $sessao.CreateUpdateSearcher()

@@ -1,7 +1,7 @@
 name: Build AutoTEC Plus 5.0.0 Native
 on:
   push:
-    branches: [main, autotec-5-python]
+    branches: [autotec-5-python]
     paths:
       - 'native/**'
       - '.github/workflows/release-native.yml'
@@ -21,6 +21,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Read project version
+        id: version
+        shell: bash
+        run: |
+          v=$(python -c 'import versao; print(versao.VERSAO)')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -85,9 +91,9 @@ jobs:
           foreach ($folder in @('CSharp','Cpp','Rust')) { Copy-Item native/engine/target/release/autotec-engine.exe "packages/$folder/" }
           foreach ($exe in @('packages/CSharp/AutoTEC-CSharp.exe','packages/Cpp/AutoTEC-Cpp.exe','packages/Rust/autotec-rust.exe')) {
             $version = & $exe --version
-            if ($LASTEXITCODE -ne 0 -or "$version".Trim() -ne '5.0.0') { throw "Smoke test falhou: $exe" }
+            if ($LASTEXITCODE -ne 0 -or "$version".Trim() -ne '${{ steps.version.outputs.version }}') { throw "Smoke test falhou: $exe" }
           }
-          foreach ($folder in @('CSharp','Cpp','Rust')) { Compress-Archive -Path "packages/$folder/*" -DestinationPath "release_assets/AutoTEC_Plus_5.0.0_$folder-Windows-x64.zip" }
+          foreach ($folder in @('CSharp','Cpp','Rust')) { Compress-Archive -Path "packages/$folder/*" -DestinationPath "release_assets/AutoTEC_Plus_${{ steps.version.outputs.version }}_$folder-Windows-x64.zip" }
       - name: Package and smoke-test Linux
         if: runner.os == 'Linux'
         run: |
@@ -95,10 +101,10 @@ jobs:
           cp build-cpp/AutoTEC-Cpp packages/Cpp/
           cp native/rust/target/release/autotec-rust packages/Rust/
           for folder in CSharp Cpp Rust; do cp native/engine/target/release/autotec-engine "packages/$folder/"; done
-          for exe in packages/CSharp/AutoTEC-CSharp packages/Cpp/AutoTEC-Cpp packages/Rust/autotec-rust; do test "$("$exe" --version)" = '5.0.0'; done
-          for folder in CSharp Cpp Rust; do tar -czf "release_assets/AutoTEC_Plus_5.0.0_$folder-Linux-x64.tar.gz" -C "packages/$folder" .; done
+          for exe in packages/CSharp/AutoTEC-CSharp packages/Cpp/AutoTEC-Cpp packages/Rust/autotec-rust; do test "$("$exe" --version)" = '${{ steps.version.outputs.version }}'; done
+          for folder in CSharp Cpp Rust; do tar -czf "release_assets/AutoTEC_Plus_${{ steps.version.outputs.version }}_$folder-Linux-x64.tar.gz" -C "packages/$folder" .; done
       - uses: actions/upload-artifact@v4
         with:
-          name: AutoTEC-5.0.0-native-${{ runner.os }}
+          name: AutoTEC-${{ steps.version.outputs.version }}-native-${{ runner.os }}
           path: release_assets/*
           if-no-files-found: error

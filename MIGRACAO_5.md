@@ -4,7 +4,7 @@ Quatro edições: Python/Flet, C#/Avalonia, C++/Qt, Rust/Slint. As três ediçõ
 
 - Perfis explícitos, sugestão baseada em CPU/RAM, seleção do usuário.
 - Windows: etapas 2–4 concorrentes, atualização instala após fila de aplicativos; Chrome MSI e Firefox EXE podem sobrepor-se; gerenciadores ficam serializados.
-- Opcionais e drivers: busca via Windows Update. Não ignora políticas existentes ou atualizações ocultas.
+- Opcionais e drivers: busca via Windows Update; habilita recebimento de opcionais (SetAllowOptionalContent=2) em edições compatíveis de dispositivos não gerenciados, se não houver política configurada. Não ignora políticas existentes ou atualizações ocultas.
 - Licenças nativas: ativação oficial da licença instalada. Office nativo usa Winget Microsoft.Office ou instalador autorizado, não necessariamente a edição 2019 existente no Python.
 - Atalhos: deduplicação por executável conhecido, atalhos com argumentos preservados. Windows Update permanece habilitado.
 - Cancelamento e pulo: em ações completas, pulo interrompe o grupo/etapa atual e segue para a próxima etapa; em ações unitárias, pulo encerra a operação. Cancelar interrompe toda a ação.
@@ -16,3 +16,5 @@ Quatro edições: Python/Flet, C#/Avalonia, C++/Qt, Rust/Slint. As três ediçõ
 O workflow de release por tag chama o workflow nativo e verifica os oito pacotes (quatro linguagens × dois sistemas). Se algum build ou arquivo estiver ausente, a publicação não ocorre. Cada nova execução nas interfaces nativas exige uma seleção de modo.
 
 As interfaces apresentam seletor de modo de inicialização e o núcleo nativo salva logs em arquivo por execução. O som de conclusão no Windows utiliza o WAV original; no Linux é emitido o sinal sonoro do terminal.
+
+O push na main publica automaticamente uma nova versão somente após os builds Python e nativos, a verificação dos oito pacotes e a geração dos checksums. Releases existentes não são sobrescritas. O commit exato compilado é usado como destino da tag. Os testes de CI são de compilação e smoke; não incluem instalação real de drivers/programas nem ensaio visual em todos os sistemas.

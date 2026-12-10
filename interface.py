@@ -823,7 +823,7 @@ def main(page: ft.Page):
                     [
                         opcao("Aplicar todas as configurações", "Desativa serviços desnecessários e ajusta a aparência para melhor desempenho.",
                               Icons.SPEED_ROUNDED, "desempenho_completo", principal=True),
-                        opcao("Desativar serviços do Windows", "Desativa SysMain (Superfetch) e Windows Update.",
+                        opcao("Desativar serviços do Windows", "Ajusta SysMain (Superfetch), preservando o Windows Update.",
                               Icons.MISCELLANEOUS_SERVICES_ROUNDED, "desativar_servicos"),
                         opcao("Configurar aparência", "Abre as Opções de Desempenho e aplica o ajuste de melhor desempenho.",
                               Icons.PALETTE_ROUNDED, "aparencia"),
