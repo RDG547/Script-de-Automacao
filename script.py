@@ -950,6 +950,12 @@ class InstaladorSoftware:
         logging.info(f"Tentando instalar {nome_do_software} pelo instalador oficial...")
         if not baixar_arquivo(url, destino, f"instalador do {nome_do_software}"):
             return False
+        if not verificar_assinatura_instalador(destino):
+            try:
+                os.remove(destino)
+            except OSError:
+                pass
+            return False
         progresso.atualizar(fracao=None, detalhe="Executando o instalador")
         if tipo == "msi":
             comando = ["msiexec.exe", "/i", destino, "/qn", "/norestart"]
@@ -1814,13 +1820,14 @@ class ConfiguradorWindows:
             return False, False
 
     @staticmethod
-    def verificar_e_instalar_atualizacoes(gate=None, disco_verificado=False):
+    def verificar_e_instalar_atualizacoes(gate=None, disco_verificado=False, preparado=False):
         """Prepara o Windows Update e instala as atualizações, com progresso. Retorna True/False."""
         logging.info("Iniciando processo de verificação e instalação de atualizações do Windows...")
         resultado = {"ok": False}
 
         with etapa("Preparando o Windows Update", 1, 2):
-            configurar_politica_execucao()
+            if not preparado:
+                configurar_politica_execucao()
             if not disco_verificado and not ConfiguradorWindows.verificar_espaco_disco():
                 logging.warning("Espaço em disco insuficiente para atualizações mesmo após tentativa de limpeza.")
                 if not ConfiguradorWindows.mostrar_dialogo_espaco_insuficiente():
@@ -1828,7 +1835,7 @@ class ConfiguradorWindows:
                     return False
             if not ConfiguradorWindows.verificar_status_rede():
                 logging.warning("Não foi possível confirmar a conexão com a internet. As atualizações podem falhar.")
-            if not ConfiguradorWindows.ativar_servico_windows_update():
+            if not preparado and not ConfiguradorWindows.ativar_servico_windows_update():
                 logging.error("Não foi possível ativar o serviço Windows Update. Tentando mesmo assim...")
 
         with etapa("Baixando e instalando atualizações", 2, 2):
@@ -2858,6 +2865,12 @@ def executar_script_completo():
     if not disco_ok:
         logging.warning("Espaço insuficiente: operação completa interrompida para proteger o sistema.")
         return False
+    # Preparação potencialmente invasiva (reparo de serviços/cache do WUA)
+    # deve terminar antes de iniciar Chocolatey, Winget ou MSI.
+    configurar_politica_execucao()
+    update_pronto = ConfiguradorWindows.ativar_servico_windows_update()
+    if not update_pronto:
+        logging.warning('Windows Update não pôde ser preparado; não será reparado durante as instalações.')
     resultados = {}
     with etapa("Etapas 2–4 em paralelo", 2, total, secao=True):
         with tempfile.TemporaryDirectory(prefix="autotec_update_") as pasta:
@@ -2872,7 +2885,7 @@ def executar_script_completo():
             resultados = executar_paralelo({
                 "2. Licença do Windows": verificar_licenca_instalada,
                 "3. Instalação de softwares": softwares,
-                "4. Windows Update (inclui opcionais e drivers)": lambda: ConfiguradorWindows.verificar_e_instalar_atualizacoes(gate, True),
+                "4. Windows Update (inclui opcionais e drivers)": lambda: ConfiguradorWindows.verificar_e_instalar_atualizacoes(gate, True, True) if update_pronto else False,
             }, 3)
 
     with etapa("Desativação de serviços", 5, total, secao=True):
