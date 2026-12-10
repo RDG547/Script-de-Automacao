@@ -9,9 +9,9 @@ using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 
 internal static class Program {
-    internal static string Engine => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "autotec-engine.exe" : "autotec-engine");
+    internal static string Engine => EnsureEngine(); internal static string EnsureEngine(){ string name=OperatingSystem.IsWindows()?"autotec-engine.exe":"autotec-engine"; string sibling=Path.Combine(AppContext.BaseDirectory,name); if(File.Exists(sibling)&&new FileInfo(sibling).Length>1024)return sibling; string dir=Path.Combine(Path.GetTempPath(),"AutoTEC"); Directory.CreateDirectory(dir); string dest=Path.Combine(dir,name); if(!File.Exists(dest)||new FileInfo(dest).Length<=1024){ using Stream? s=typeof(Program).Assembly.GetManifestResourceStream("autotec-engine.bin"); if(s!=null){ using FileStream fs=File.Create(dest); s.CopyTo(fs); } } if(!OperatingSystem.IsWindows()){ try{ File.SetUnixFileMode(dest,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute|UnixFileMode.GroupRead|UnixFileMode.GroupExecute|UnixFileMode.OtherRead|UnixFileMode.OtherExecute); }catch{} } return dest; }
     [STAThread] public static int Main(string[] args) {
-        if(args.Contains("--version")) { Console.WriteLine("5.0.0"); return 0; }
+        if(args.Contains("--version")) { Console.WriteLine("5.0.1"); return 0; }
         if(OperatingSystem.IsWindows()) {
             using var identity=System.Security.Principal.WindowsIdentity.GetCurrent();
             var principal=new System.Security.Principal.WindowsPrincipal(identity);
@@ -31,9 +31,9 @@ public sealed class App : Application {
     public override void Initialize() { RequestedThemeVariant=ThemeVariant.Dark; Styles.Add(new FluentTheme()); }
     public override void OnFrameworkInitializationCompleted() {
         if(ApplicationLifetime is IClassicDesktopStyleApplicationLifetime d) {
-            var launch=new Window{Title="AutoTEC Plus v5.0.0 — Modo de inicialização",Width=520,Height=340,CanResize=false,Background=Brush.Parse("#121324"),WindowStartupLocation=WindowStartupLocation.CenterScreen};
+            var launch=new Window{Title="AutoTEC Plus v5.0.1 — Modo de inicialização",Width=520,Height=340,CanResize=false,Background=Brush.Parse("#121324"),WindowStartupLocation=WindowStartupLocation.CenterScreen};
             var panel=new StackPanel{Spacing=18,Margin=new Thickness(30),VerticalAlignment=VerticalAlignment.Center};
-            panel.Children.Add(new TextBlock{Text="AutoTEC Plus v5.0.0",FontSize=26,FontWeight=FontWeight.Bold,HorizontalAlignment=HorizontalAlignment.Center});
+            panel.Children.Add(new TextBlock{Text="AutoTEC Plus v5.0.1",FontSize=26,FontWeight=FontWeight.Bold,HorizontalAlignment=HorizontalAlignment.Center});
             panel.Children.Add(new TextBlock{Text="Escolha como deseja iniciar o sistema:",HorizontalAlignment=HorizontalAlignment.Center});
             var gui=new Button{Content="Interface Gráfica",HorizontalAlignment=HorizontalAlignment.Stretch};
             var terminal=new Button{Content="Terminal / CMD",HorizontalAlignment=HorizontalAlignment.Stretch};
@@ -66,12 +66,12 @@ public sealed class Dashboard : Window {
     bool refreshing;
     readonly DispatcherTimer timer;
     public Dashboard() {
-        Title="AutoTEC Plus v5.0.0 — C#"; Width=1200;Height=800;MinWidth=800;MinHeight=600;Background=Brush.Parse("#121324");
+        Title="AutoTEC Plus v5.0.1 — C#"; Width=1200;Height=800;MinWidth=800;MinHeight=600;Background=Brush.Parse("#121324");
         checks=names.Select(n=>new CheckBox{Content=n,IsChecked=true}).ToArray();
         var root=new Grid{ColumnDefinitions=new ColumnDefinitions("220,*"),Margin=new Thickness(16)};
         var sidebar=new StackPanel{Spacing=10,Margin=new Thickness(0,0,14,0)};
         sidebar.Children.Add(new TextBlock{Text="AutoTEC Plus",FontWeight=FontWeight.Bold,FontSize=22,Foreground=Brush.Parse("#00d2ff")});
-        sidebar.Children.Add(new TextBlock{Text="v5.0.0 • C#"});
+        sidebar.Children.Add(new TextBlock{Text="v5.0.1 • C#"});
         foreach(var item in new[]{"Painel de Controle","Instalação de Softwares","Atualizar Sistema","Ativação de Licenças","Otimização e Desempenho"}) {
             var n=item;sidebar.Children.Add(Btn(n,()=>ShowPage(n)));
         }
