@@ -1,0 +1,6 @@
+[package]
+name = "autotec-engine"
+version = "5.0.0"
+edition = "2021"
+[dependencies]
+sysinfo = "=0.33.1"
