@@ -2,7 +2,7 @@ use slint::{SharedString,ComponentHandle};
 use std::{io::{BufRead,Write},process::{Command,Stdio,ChildStdin},sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}},thread,time::Duration,path::PathBuf};
 slint::include_modules!();
 fn engine_command()->Command{let mut cmd=Command::new(engine());#[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}cmd}
-fn engine()->PathBuf{std::env::current_exe().unwrap().with_file_name(if cfg!(windows){"autotec-engine.exe"}else{"autotec-engine"})}
+static ENGINE_BYTES:&[u8]=include_bytes!("autotec-engine.bin");fn engine()->PathBuf{let name=if cfg!(windows){"autotec-engine.exe"}else{"autotec-engine"};let sibling=std::env::current_exe().unwrap().with_file_name(name);if sibling.exists()&&std::fs::metadata(&sibling).map(|m|m.len()>1024).unwrap_or(false){return sibling;}let dir=std::env::temp_dir().join("AutoTEC");let _=std::fs::create_dir_all(&dir);let dest=dir.join(name);if !dest.exists()||std::fs::metadata(&dest).map(|m|m.len()<=1024).unwrap_or(true){let _=std::fs::write(&dest,ENGINE_BYTES);}#[cfg(unix)]{use std::os::unix::fs::PermissionsExt;let _=std::fs::set_permissions(&dest,std::fs::Permissions::from_mode(0o755));}dest}
 #[cfg(windows)]
 fn elevate(terminal:bool)->bool{
  use std::os::windows::ffi::OsStrExt;
@@ -18,7 +18,7 @@ fn elevate(terminal:bool)->bool{
 #[cfg(not(windows))]
 fn elevate(_terminal:bool)->bool{true}
 fn main()->Result<(),slint::PlatformError>{
- let a:Vec<String>=std::env::args().collect();if a.iter().any(|x|x=="--version"){println!("5.0.0");return Ok(());}
+ let a:Vec<String>=std::env::args().collect();if a.iter().any(|x|x=="--version"){println!("5.0.1");return Ok(());}
  let _=elevate(a.iter().any(|x|x=="--terminal"));
  if a.iter().any(|x|x=="--terminal"){let r=Command::new(engine()).arg("--terminal").status();std::process::exit(r.ok().and_then(|s|s.code()).unwrap_or(1));}
  let ui=Dashboard::new()?;let active=Arc::new(AtomicBool::new(false));let stdin:Arc<Mutex<Option<ChildStdin>>>=Arc::new(Mutex::new(None));
