@@ -1,4 +1,5 @@
-name: Build AutoTEC Plus 5.0.0 Native
+name: Build AutoTEC Plus 5.0.1 Native
+
 on:
   push:
     branches: [autotec-5-python]
@@ -7,11 +8,14 @@ on:
       - '.github/workflows/release-native.yml'
   workflow_dispatch:
   workflow_call:
+
 permissions:
   contents: read
+
 concurrency:
   group: native-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
   native:
     strategy:
@@ -41,7 +45,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libxcb-cursor0 libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+          sudo apt-get install -y qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libxcb-cursor0 libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev patchelf
       - uses: jurplel/install-qt-action@v4
         if: runner.os == 'Windows'
         with:
@@ -67,44 +71,207 @@ jobs:
         run: |
           bash -n native/engine/src/linux.sh
           native/engine/target/release/autotec-engine --self-test
-      - name: Build C# Windows
+      - name: Embed engine into single-file builds
         if: runner.os == 'Windows'
-        run: dotnet publish native/csharp/AutoTEC.csproj -c Release -r win-x64 --self-contained true -o packages/CSharp
-      - name: Build C# Linux
+        shell: pwsh
+        run: |
+          Copy-Item native/engine/target/release/autotec-engine.exe native/rust/src/autotec-engine.bin -Force
+          Copy-Item native/engine/target/release/autotec-engine.exe native/csharp/autotec-engine.bin -Force
+          foreach ($f in @("native/rust/src/autotec-engine.bin", "native/csharp/autotec-engine.bin")) {
+            if ((Get-Item $f).Length -lt 500000) { throw "Motor embutido invalido: $f" }
+          }
+      - name: Embed engine into single-file builds Linux
         if: runner.os == 'Linux'
-        run: dotnet publish native/csharp/AutoTEC.csproj -c Release -r linux-x64 --self-contained true -o packages/CSharp
-      - name: Build C++
+        run: |
+          cp native/engine/target/release/autotec-engine native/rust/src/autotec-engine.bin
+          cp native/engine/target/release/autotec-engine native/csharp/autotec-engine.bin
+          for f in native/rust/src/autotec-engine.bin native/csharp/autotec-engine.bin; do
+            s=$(stat -c%s "$f")
+            if [ "$s" -lt 500000 ]; then echo "Motor embutido invalido: $f $s"; exit 1; fi
+          done
+      - name: Build CSharp Windows single file
+        if: runner.os == 'Windows'
+        run: dotnet publish native/csharp/AutoTEC.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o packages/CSharp
+      - name: Build CSharp Linux single file
+        if: runner.os == 'Linux'
+        run: dotnet publish native/csharp/AutoTEC.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o packages/CSharp
+      - name: Build Cpp
         run: |
           cmake -S native/cpp -B build-cpp -DCMAKE_BUILD_TYPE=Release
           cmake --build build-cpp --config Release --parallel 2
       - name: Build Rust UI
         run: cargo build --release --manifest-path native/rust/Cargo.toml
-      - name: Package and smoke-test Windows
+      - name: Package single-file Windows EXE
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force packages/Cpp,packages/Rust,release_assets | Out-Null
-          Copy-Item build-cpp/Release/AutoTEC-Cpp.exe packages/Cpp/
-          windeployqt --release --no-translations packages/Cpp/AutoTEC-Cpp.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item native/rust/target/release/autotec-rust.exe packages/Rust/
-          foreach ($folder in @('CSharp','Cpp','Rust')) { Copy-Item native/engine/target/release/autotec-engine.exe "packages/$folder/" }
-          foreach ($exe in @('packages/CSharp/AutoTEC-CSharp.exe','packages/Cpp/AutoTEC-Cpp.exe','packages/Rust/autotec-rust.exe')) {
-            $version = & $exe --version
-            if ($LASTEXITCODE -ne 0 -or "$version".Trim() -ne '${{ steps.version.outputs.version }}') { throw "Smoke test falhou: $exe" }
+          $ver = "${{ steps.version.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path release_assets | Out-Null
+          Invoke-WebRequest "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" -OutFile rcedit-x64.exe
+          function Set-Icon($exe) {
+            & .\rcedit-x64.exe $exe --set-icon icon.ico --set-version-string CompanyName "RDG547" --set-version-string ProductName "AutoTEC Plus" --set-version-string FileDescription "AutoTEC Plus" --set-version-string OriginalFilename ([IO.Path]::GetFileName($exe))
+            if ($LASTEXITCODE -ne 0) { throw "rcedit falhou em $exe" }
           }
-          foreach ($folder in @('CSharp','Cpp','Rust')) { Compress-Archive -Path "packages/$folder/*" -DestinationPath "release_assets/AutoTEC_Plus_${{ steps.version.outputs.version }}_$folder-Windows-x64.zip" }
-      - name: Package and smoke-test Linux
+          Copy-Item native/rust/target/release/autotec-rust.exe "release_assets/AutoTEC_Plus_$ver`_Rust.exe"
+          Set-Icon "release_assets/AutoTEC_Plus_$ver`_Rust.exe"
+          Copy-Item packages/CSharp/AutoTEC-CSharp.exe "release_assets/AutoTEC_Plus_$ver`_CSharp.exe"
+          Set-Icon "release_assets/AutoTEC_Plus_$ver`_CSharp.exe"
+          New-Item -ItemType Directory -Force -Path packages/Cpp | Out-Null
+          Copy-Item build-cpp/Release/AutoTEC-Cpp.exe packages/Cpp/
+          $wdq = $null
+          if ($env:Qt6_Dir) { $cand = Join-Path $env:Qt6_Dir "bin/windeployqt.exe"; if (Test-Path $cand) { $wdq = $cand } }
+          if (-not $wdq) { $wdq = (Get-ChildItem "C:\hostedtoolcache\windows\Qt\6.8.3\*\bin\windeployqt.exe" | Select-Object -First 1).FullName }
+          & $wdq --release --no-translations packages/Cpp/AutoTEC-Cpp.exe
+          Copy-Item native/engine/target/release/autotec-engine.exe packages/Cpp/
+          & packages/Cpp/AutoTEC-Cpp.exe --version
+          & packages/Cpp/AutoTEC-Cpp.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw "AutoTEC-Cpp self-test falhou" }
+          Compress-Archive -Path packages/Cpp/* -DestinationPath payload.zip -CompressionLevel Optimal
+          New-Item -ItemType Directory -Force -Path launcher-cpp | Out-Null
+          Copy-Item payload.zip launcher-cpp/
+          $launcherCs = @'
+          using System;
+          using System.Diagnostics;
+          using System.IO;
+          using System.IO.Compression;
+          internal static class Launcher
+          {
+              private static int Main(string[] args)
+              {
+                  string stamp = File.GetLastWriteTimeUtc(Environment.ProcessPath ?? "").ToString("yyyyMMddHHmmss");
+                  string dest = Path.Combine(Path.GetTempPath(), "AutoTEC_Cpp", stamp);
+                  string exe = Path.Combine(dest, "AutoTEC-Cpp.exe");
+                  if (!File.Exists(exe))
+                  {
+                      Directory.CreateDirectory(dest);
+                      using Stream s = typeof(Launcher).Assembly.GetManifestResourceStream("payload.zip") ?? throw new InvalidOperationException("payload ausente");
+                      string zip = Path.Combine(dest, "payload.zip");
+                      using (FileStream fs = File.Create(zip)) { s.CopyTo(fs); }
+                      ZipFile.ExtractToDirectory(zip, dest, true);
+                      File.Delete(zip);
+                  }
+                  ProcessStartInfo psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+                  foreach (string a in args) { psi.ArgumentList.Add(a); }
+                  using Process p = Process.Start(psi) ?? throw new InvalidOperationException("falha ao iniciar");
+                  p.WaitForExit();
+                  return p.ExitCode;
+              }
+          }
+          '@
+          $launcherCs | Out-File -Encoding utf8 launcher-cpp/Program.cs
+          $launcherCsproj = @"
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net8.0</TargetFramework>
+              <AssemblyName>AutoTEC-Cpp</AssemblyName>
+              <Version>$ver</Version>
+              <PublishSingleFile>true</PublishSingleFile>
+              <SelfContained>true</SelfContained>
+              <PublishTrimmed>true</PublishTrimmed>
+            </PropertyGroup>
+            <ItemGroup>
+              <EmbeddedResource Include="payload.zip" LogicalName="payload.zip" />
+            </ItemGroup>
+          </Project>
+          "@
+          $launcherCsproj | Out-File -Encoding utf8 launcher-cpp/launcher.csproj
+          dotnet publish launcher-cpp/launcher.csproj -c Release -r win-x64 --self-contained true -o launcher-out
+          if ($LASTEXITCODE -ne 0) { throw "publish do launcher falhou" }
+          Copy-Item launcher-out/AutoTEC-Cpp.exe "release_assets/AutoTEC_Plus_$ver`_Cpp.exe"
+          Set-Icon "release_assets/AutoTEC_Plus_$ver`_Cpp.exe"
+          $iso = Join-Path $env:TEMP "autotec-iso-$ver"
+          New-Item -ItemType Directory -Force -Path $iso | Out-Null
+          foreach ($lang in @("Rust", "CSharp", "Cpp")) {
+            $exe = Join-Path $iso "AutoTEC_Plus_$ver`_$lang.exe"
+            Copy-Item "release_assets/AutoTEC_Plus_$ver`_$lang.exe" $exe
+            $out = (& $exe --version | Out-String).Trim()
+            if ($out -ne $ver) { throw "$lang version retornou $out esperado $ver" }
+            & $exe --self-test
+            if ($LASTEXITCODE -ne 0) { throw "$lang self-test falhou" }
+            Remove-Item $exe -Force
+          }
+          foreach ($lang in @("Rust", "CSharp")) {
+            $exe = Join-Path $iso "AutoTEC_Plus_$ver`_$lang.exe"
+            Copy-Item "release_assets/AutoTEC_Plus_$ver`_$lang.exe" $exe
+            $inp = Join-Path $iso "in.txt"
+            "exit" | Out-File -Encoding ascii $inp
+            $outp = Join-Path $iso "out-$lang.txt"
+            $p = Start-Process -FilePath $exe -ArgumentList "--terminal" -RedirectStandardInput $inp -RedirectStandardOutput $outp -NoNewWindow -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$lang terminal nao terminou" }
+            $txt = Get-Content $outp -Raw
+            if ($txt -notmatch "Terminal") { throw "$lang terminal sem saida do motor embutido" }
+            Remove-Item $exe -Force
+          }
+          Get-ChildItem release_assets | Select-Object Name, Length
+      - name: Package single-file Linux AppImage
         if: runner.os == 'Linux'
         run: |
-          mkdir -p packages/Cpp packages/Rust release_assets
-          cp build-cpp/AutoTEC-Cpp packages/Cpp/
-          cp native/rust/target/release/autotec-rust packages/Rust/
-          for folder in CSharp Cpp Rust; do cp native/engine/target/release/autotec-engine "packages/$folder/"; done
-          for exe in packages/CSharp/AutoTEC-CSharp packages/Cpp/AutoTEC-Cpp packages/Rust/autotec-rust; do test "$("$exe" --version)" = '${{ steps.version.outputs.version }}'; done
-          for folder in CSharp Cpp Rust; do tar -czf "release_assets/AutoTEC_Plus_${{ steps.version.outputs.version }}_$folder-Linux-x64.tar.gz" -C "packages/$folder" .; done
-      - uses: actions/upload-artifact@v4
+          ver="${{ steps.version.outputs.version }}"
+          mkdir -p release_assets
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
+          chmod +x /tmp/appimagetool
+          make_appdir() {
+            lang="$1"; appdir="$2"
+            mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/256x256/apps"
+            cp recursos/app_icon.png "$appdir/usr/share/icons/hicolor/256x256/apps/autotec.png"
+            cp recursos/app_icon.png "$appdir/autotec.png"
+            cat > "$appdir/usr/share/applications/autotec.desktop" <<EOF
+          [Desktop Entry]
+          Type=Application
+          Name=AutoTEC Plus ($lang)
+          Exec=autotec-ui
+          Icon=autotec
+          Categories=Utility;
+          Terminal=false
+          EOF
+            cp "$appdir/usr/share/applications/autotec.desktop" "$appdir/autotec.desktop"
+          }
+          make_appdir Rust AppDirRust
+          cp native/rust/target/release/autotec-rust AppDirRust/usr/bin/autotec-ui
+          cp native/engine/target/release/autotec-engine AppDirRust/usr/bin/autotec-engine
+          printf '#!/bin/sh\nexec "$APPDIR/usr/bin/autotec-ui" "$@"\n' > AppDirRust/AppRun
+          chmod +x AppDirRust/AppRun AppDirRust/usr/bin/*
+          ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run AppDirRust "release_assets/AutoTEC_Plus_${ver}_Rust-x86_64.AppImage"
+          chmod +x "release_assets/AutoTEC_Plus_${ver}_Rust-x86_64.AppImage"
+          make_appdir CSharp AppDirCSharp
+          cp packages/CSharp/AutoTEC-CSharp AppDirCSharp/usr/bin/autotec-ui
+          cp native/engine/target/release/autotec-engine AppDirCSharp/usr/bin/autotec-engine
+          printf '#!/bin/sh\nexec "$APPDIR/usr/bin/autotec-ui" "$@"\n' > AppDirCSharp/AppRun
+          chmod +x AppDirCSharp/AppRun AppDirCSharp/usr/bin/*
+          ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run AppDirCSharp "release_assets/AutoTEC_Plus_${ver}_CSharp-x86_64.AppImage"
+          chmod +x "release_assets/AutoTEC_Plus_${ver}_CSharp-x86_64.AppImage"
+          make_appdir Cpp AppDirCpp
+          mkdir -p AppDirCpp/usr/lib AppDirCpp/usr/plugins/platforms
+          cp build-cpp/AutoTEC-Cpp AppDirCpp/usr/bin/autotec-ui
+          cp native/engine/target/release/autotec-engine AppDirCpp/usr/bin/autotec-engine
+          cp -L /usr/lib/x86_64-linux-gnu/libQt6Core.so* /usr/lib/x86_64-linux-gnu/libQt6Gui.so* /usr/lib/x86_64-linux-gnu/libQt6Widgets.so* /usr/lib/x86_64-linux-gnu/libQt6DBus.so* AppDirCpp/usr/lib/ 2>/dev/null || true
+          cp -rL /usr/lib/x86_64-linux-gnu/qt6/plugins/platforms/. AppDirCpp/usr/plugins/platforms/
+          for f in AppDirCpp/usr/bin/autotec-ui AppDirCpp/usr/plugins/platforms/libqxcb.so; do
+            for lib in $(ldd "$f" 2>/dev/null | awk '{print $3}' | grep '^/'); do cp -nL "$lib" AppDirCpp/usr/lib/ 2>/dev/null || true; done
+          done
+          cat > AppDirCpp/AppRun <<'EOS'
+          #!/bin/sh
+          export LD_LIBRARY_PATH="$APPDIR/usr/lib:$LD_LIBRARY_PATH"
+          export QT_PLUGIN_PATH="$APPDIR/usr/plugins"
+          export QT_QPA_PLATFORM_PLUGIN_PATH="$APPDIR/usr/plugins/platforms"
+          exec "$APPDIR/usr/bin/autotec-ui" "$@"
+          EOS
+          chmod +x AppDirCpp/AppRun AppDirCpp/usr/bin/*
+          ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run AppDirCpp "release_assets/AutoTEC_Plus_${ver}_Cpp-x86_64.AppImage"
+          chmod +x "release_assets/AutoTEC_Plus_${ver}_Cpp-x86_64.AppImage"
+          for lang in Rust CSharp Cpp; do
+            img="release_assets/AutoTEC_Plus_${ver}_${lang}-x86_64.AppImage"
+            out=$(QT_QPA_PLATFORM=offscreen "$img" --appimage-extract-and-run --version)
+            if ! echo "$out" | grep -qx "$ver"; then echo "$lang version retornou [$out] esperado $ver"; exit 1; fi
+            QT_QPA_PLATFORM=offscreen "$img" --appimage-extract-and-run --self-test || { echo "$lang self-test falhou"; exit 1; }
+          done
+          printf 'exit\n' | timeout 60 AppDirRust/usr/bin/autotec-ui --terminal > /tmp/out-rust.txt 2>&1 || true
+          grep -q Terminal /tmp/out-rust.txt || { echo "Rust terminal sem motor"; cat /tmp/out-rust.txt; exit 1; }
+          ls -la release_assets
+      - name: Upload native artifacts
+        uses: actions/upload-artifact@v4
         with:
-          name: AutoTEC-${{ steps.version.outputs.version }}-native-${{ runner.os }}
+          name: AutoTEC-${{ steps.version.outputs.version }}-native-${{ matrix.os }}
           path: release_assets/*
           if-no-files-found: error
