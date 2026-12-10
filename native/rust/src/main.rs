@@ -63,6 +63,7 @@ export component Dashboard inherits Window {
  }
 }
 }
+fn engine_command()->Command{let mut cmd=Command::new(engine());#[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}cmd}
 fn engine()->PathBuf{std::env::current_exe().unwrap().with_file_name(if cfg!(windows){"autotec-engine.exe"}else{"autotec-engine"})}
 fn main()->Result<(),slint::PlatformError>{
  let a:Vec<String>=std::env::args().collect();if a.iter().any(|x|x=="--version"){println!("5.0.0");return Ok(());}
@@ -73,7 +74,8 @@ fn main()->Result<(),slint::PlatformError>{
   let Some(u)=w.upgrade()else{return;};if !(0..4).contains(&mode){u.set_status("Escolha o modo de execução".into());return;}
   if action=="instalar_softwares"&&apps.is_empty(){u.set_status("Selecione um software".into());return;}
   if running.swap(true,Ordering::SeqCst){return;}
-  let mut cmd=Command::new(engine());cmd.args([action.as_str(),["economico","equilibrado","turbo","automatico"][mode as usize]]);
+  u.set_mode(-1);
+  let mut cmd=engine_command();cmd.args([action.as_str(),["economico","equilibrado","turbo","automatico"][mode as usize]]);
   if !apps.is_empty(){cmd.arg(apps.as_str());}
   cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
   match cmd.spawn(){
@@ -85,7 +87,7 @@ fn main()->Result<(),slint::PlatformError>{
  });
  let input=stdin.clone();ui.on_control(move|s|{if let Some(p)=input.lock().unwrap().as_mut(){let _=writeln!(p,"{s}");let _=p.flush();}});
  let w=ui.as_weak();ui.on_terminal(move||{let r=if cfg!(windows){Command::new("cmd.exe").arg("/k").arg(engine()).arg("--terminal").spawn()}else{Command::new("x-terminal-emulator").arg("-e").arg(engine()).arg("--terminal").spawn()};if r.is_err(){if let Some(u)=w.upgrade(){u.set_status("Use --terminal no executável".into());}}});
- let timer=slint::Timer::default();let weak=ui.as_weak();timer.start(slint::TimerMode::Repeated,Duration::from_secs(5),move||{let w=weak.clone();thread::spawn(move||{if let Ok(r)=Command::new(engine()).arg("--metrics").output(){let t=String::from_utf8_lossy(&r.stdout).into_owned();let _=slint::invoke_from_event_loop(move||{if let Some(u)=w.upgrade(){let p:Vec<&str>=t.trim().split('|').collect();if p.len()>=5{u.set_metrics(SharedString::from(format!("CPU {}%  •  RAM {}%  •  Disco {}%",p[1],p[2],p[3])));u.set_recommendation(SharedString::from(format!("Recomendado: {}",p[4])));}}});}});});
+ let timer=slint::Timer::default();let weak=ui.as_weak();timer.start(slint::TimerMode::Repeated,Duration::from_secs(5),move||{let w=weak.clone();thread::spawn(move||{if let Ok(r)=engine_command().arg("--metrics").output(){let t=String::from_utf8_lossy(&r.stdout).into_owned();let _=slint::invoke_from_event_loop(move||{if let Some(u)=w.upgrade(){let p:Vec<&str>=t.trim().split('|').collect();if p.len()>=5{u.set_metrics(SharedString::from(format!("CPU {}%  •  RAM {}%  •  Disco {}%",p[1],p[2],p[3])));u.set_recommendation(SharedString::from(format!("Recomendado: {}",p[4])));}}});}});});
  let w=ui.as_weak();let busy=active.clone();let input=stdin.clone();ui.window().on_close_requested(move||{if busy.load(Ordering::SeqCst){if let Some(p)=input.lock().unwrap().as_mut(){let _=writeln!(p,"cancel");let _=p.flush();}if let Some(u)=w.upgrade(){u.set_status("Cancelando. Feche após terminar.".into());}slint::CloseRequestResponse::KeepWindowShown}else{slint::CloseRequestResponse::HideWindow}});
  ui.run()
 }

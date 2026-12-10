@@ -29,7 +29,7 @@ class Dashboard:public QWidget{
    if(mode->currentIndex()<0){status->setText("Escolha o modo de execução");return;}
    QStringList selected=ids;if(id=="instalar_softwares"){selected.clear();for(int i=0;i<6;i++)if(checks[i]->isChecked())selected<<ids[i];}
    if(selected.isEmpty()){status->setText("Selecione um programa");return;}
-   buffer.clear();progress->setValue(0);status->setText("Executando...");process.start(enginePath(),{id,profiles[mode->currentIndex()],selected.join(',')});
+   buffer.clear();progress->setValue(0);status->setText("Executando...");auto selectedProfile=profiles[mode->currentIndex()];mode->setCurrentIndex(-1);process.start(enginePath(),{id,selectedProfile,selected.join(',')});
  }
  void send(const QByteArray& cmd){if(process.state()==QProcess::Running)process.write(cmd+"\n");}
  void refresh(){if(met.state()==QProcess::NotRunning)met.start(enginePath(),{"--metrics"});}

@@ -6,6 +6,7 @@ on:
       - 'native/**'
       - '.github/workflows/release-native.yml'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:

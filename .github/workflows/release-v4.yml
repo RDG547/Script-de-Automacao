@@ -128,9 +128,15 @@ jobs:
           name: AutoTEC_Plus_5.0.0_Python-Linux-AppImage
           path: AutoTEC_Plus_5.0.0_Python-x86_64.AppImage
 
+  build-native-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/release-native.yml
+    permissions:
+      contents: read
+
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [versao, build-windows, build-linux-appimage]
+    needs: [versao, build-windows, build-linux-appimage, build-native-release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -147,9 +153,26 @@ jobs:
           name: AutoTEC_Plus_5.0.0_Python-Linux-AppImage
           path: release_assets
 
+      - name: Baixar artefatos nativos Windows e Linux
+        uses: actions/download-artifact@v4
+        with:
+          pattern: AutoTEC-5.0.0-native-*
+          path: release_assets
+          merge-multiple: true
+
+      - name: Conferir todos os pacotes
+        run: |
+          for lang in CSharp Cpp Rust; do
+            test -s "release_assets/AutoTEC_Plus_5.0.0_$lang-Windows-x64.zip"
+            test -s "release_assets/AutoTEC_Plus_5.0.0_$lang-Linux-x64.tar.gz"
+          done
+          test -s release_assets/AutoTEC_Plus_5.0.0_Python.exe
+          test -s release_assets/AutoTEC_Plus_5.0.0_Python-x86_64.AppImage
+
       - name: Publicar na GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: AutoTEC Plus v${{ needs.versao.outputs.versao }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: release_assets/*

@@ -12,3 +12,5 @@ Quatro edições: Python/Flet, C#/Avalonia, C++/Qt, Rust/Slint. As três ediçõ
 - Execute como administrador no Windows ou root no Linux. As novas interfaces não fazem elevação automática ainda. Linux Qt requer bibliotecas Qt6 instaladas.
 - Os builds nativos são de desenvolvimento até validar visualmente em Windows/Linux, verificar instalações reais, atualizações, atalhos e aparência. Smoke tests não demonstram equivalência completa.
 - A release estável 5.0.0 não deve ser publicada antes de confirmar os quatro builds e a equivalência funcional. Não há benchmark real ainda.
+
+O workflow de release por tag chama o workflow nativo e verifica os oito pacotes (quatro linguagens × dois sistemas). Se algum build ou arquivo estiver ausente, a publicação não ocorre. Cada nova execução nas interfaces nativas exige uma seleção de modo.

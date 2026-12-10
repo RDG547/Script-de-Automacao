@@ -93,7 +93,8 @@ public sealed class Dashboard : Window {
         if(selected.Length==0){status.Text="Selecione um software";return;}
         try{
             var si=new ProcessStartInfo(Program.Engine){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true,CreateNoWindow=true};
-            si.ArgumentList.Add(action);si.ArgumentList.Add(profileIds[profiles.SelectedIndex]);si.ArgumentList.Add(string.Join(",",selected));
+            si.ArgumentList.Add(action);si.ArgumentList.Add(profileIds[profiles.SelectedIndex]);si.ArgumentList.Add(string.Join(",",selected));profiles.SelectedIndex=-1;
+            si.StandardOutputEncoding=System.Text.Encoding.UTF8;si.StandardErrorEncoding=System.Text.Encoding.UTF8;
             var p=new Process{StartInfo=si};current=p;
             p.OutputDataReceived+=(_,e)=>{if(e.Data!=null)Dispatcher.UIThread.Post(()=>Log(e.Data));};
             p.ErrorDataReceived+=(_,e)=>{if(e.Data!=null)Dispatcher.UIThread.Post(()=>Log(e.Data));};
