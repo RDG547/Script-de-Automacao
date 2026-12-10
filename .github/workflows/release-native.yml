@@ -115,7 +115,7 @@ jobs:
           Copy-Item native/rust/target/release/autotec-rust.exe "release_assets/AutoTEC_Plus_$ver`_Rust.exe"
           Set-Icon "release_assets/AutoTEC_Plus_$ver`_Rust.exe"
           Copy-Item packages/CSharp/AutoTEC-CSharp.exe "release_assets/AutoTEC_Plus_$ver`_CSharp.exe"
-          Set-Icon "release_assets/AutoTEC_Plus_$ver`_CSharp.exe"
+          # CSharp: icone via ApplicationIcon do csproj (rcedit corrompe bundle single-file)
           New-Item -ItemType Directory -Force -Path packages/Cpp | Out-Null
           Copy-Item build-cpp/Release/AutoTEC-Cpp.exe packages/Cpp/
           $wdq = $null; $cmd = Get-Command windeployqt.exe -ErrorAction SilentlyContinue; if ($cmd) { $wdq = $cmd.Source }
@@ -164,7 +164,7 @@ jobs:
             <PropertyGroup>
               <OutputType>Exe</OutputType>
               <TargetFramework>net8.0</TargetFramework>
-              <AssemblyName>AutoTEC-Cpp</AssemblyName>
+              <AssemblyName>AutoTEC-Cpp</AssemblyName><ApplicationIcon>..\icon.ico</ApplicationIcon>
               <Version>$ver</Version>
               <PublishSingleFile>true</PublishSingleFile>
               <SelfContained>true</SelfContained>
@@ -179,7 +179,7 @@ jobs:
           dotnet publish launcher-cpp/launcher.csproj -c Release -r win-x64 --self-contained true -o launcher-out
           if ($LASTEXITCODE -ne 0) { throw "publish do launcher falhou" }
           Copy-Item launcher-out/AutoTEC-Cpp.exe "release_assets/AutoTEC_Plus_$ver`_Cpp.exe"
-          Set-Icon "release_assets/AutoTEC_Plus_$ver`_Cpp.exe"
+          # Cpp: icone via ApplicationIcon do launcher (rcedit corrompe bundle)
           $iso = Join-Path $env:TEMP "autotec-iso-$ver"
           New-Item -ItemType Directory -Force -Path $iso | Out-Null
           foreach ($lang in @("Rust", "CSharp", "Cpp")) {
@@ -262,7 +262,7 @@ jobs:
           chmod +x "release_assets/AutoTEC_Plus_${ver}_Cpp-x86_64.AppImage"
           for lang in Rust CSharp Cpp; do
             img="release_assets/AutoTEC_Plus_${ver}_${lang}-x86_64.AppImage"
-            out=$(QT_QPA_PLATFORM=offscreen "$img" --appimage-extract-and-run --version)
+            echo "Validando $lang --version"; out=$(QT_QPA_PLATFORM=offscreen timeout 30 "$img" --appimage-extract-and-run --version) || { echo "$lang version falhou ou travou"; exit 1; }
             if ! echo "$out" | grep -qx "$ver"; then echo "$lang version retornou [$out] esperado $ver"; exit 1; fi
             xvfb-run -a env QT_QPA_PLATFORM=offscreen "$img" --appimage-extract-and-run --self-test || { echo "$lang version exit"; exit 1; }
           done
