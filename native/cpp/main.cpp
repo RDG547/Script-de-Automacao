@@ -43,10 +43,10 @@ protected:
  void closeEvent(QCloseEvent* e)override{if(process.state()!=QProcess::NotRunning){send("cancel");status->setText("Cancelando. Feche após terminar.");e->ignore();}else e->accept();}
 public:
  Dashboard(){
-  setWindowTitle("AutoTEC Plus v5.0.0 — C++");resize(1200,800);setMinimumSize(800,600);
+  setWindowTitle("AutoTEC Plus v5.0.1 — C++");resize(1200,800);setMinimumSize(800,600);
   setStyleSheet("QWidget{background:#121324;color:#fff;font-size:14px;} QPushButton,QComboBox,QPlainTextEdit{background:#232842;border:1px solid #39415d;border-radius:8px;padding:9px;} QPushButton:hover{border-color:#00d2ff;} QProgressBar{background:#20243b;border:0;border-radius:5px;text-align:center;} QProgressBar::chunk{background:#00d2ff;} QLabel#title{font-size:24px;font-weight:bold;} QLabel#accent{color:#00d2ff;font-size:18px;}");
   auto h=new QHBoxLayout(this);auto side=new QVBoxLayout;auto main=new QVBoxLayout;h->addLayout(side);h->addLayout(main,1);
-  auto title=new QLabel("AutoTEC Plus");title->setObjectName("accent");side->addWidget(title);side->addWidget(new QLabel("v5.0.0 • C++"));
+  auto title=new QLabel("AutoTEC Plus");title->setObjectName("accent");side->addWidget(title);side->addWidget(new QLabel("v5.0.1 • C++"));
   QStringList pages={"Painel de Controle","Instalação de Softwares","Atualizar Sistema","Ativação de Licenças","Otimização e Desempenho"};
   for(int i=0;i<pages.size();i++)button(pages[i],side,[this,i,pages]{stack->setCurrentIndex(i);heading->setText(pages[i]);});
   button("Terminal / CMD",side,[this]{
@@ -81,7 +81,7 @@ public:
 };
 int main(int argc,char** argv){
  QCoreApplication::setApplicationName("AutoTEC-Cpp");
- if(argc>1&&QString::fromLocal8Bit(argv[1])=="--version"){std::cout<<"5.0.0\n";return 0;}
+ if(argc>1&&QString::fromLocal8Bit(argv[1])=="--version"){std::cout<<"5.0.1\n";return 0;}
 #ifdef Q_OS_WIN
  if(!IsUserAnAdmin()){
   wchar_t path[32768]={};GetModuleFileNameW(nullptr,path,32768);
@@ -92,7 +92,7 @@ int main(int argc,char** argv){
 #endif
  if(argc>1&&QString::fromLocal8Bit(argv[1])=="--terminal"){QCoreApplication app(argc,argv);QProcess p;p.setProcessChannelMode(QProcess::ForwardedChannels);p.setInputChannelMode(QProcess::ForwardedInputChannel);p.start(enginePath(),{"--terminal"});if(!p.waitForStarted())return 1;p.waitForFinished(-1);return p.exitCode();}
  QApplication app(argc,argv);
- QMessageBox chooser;chooser.setWindowTitle("AutoTEC Plus v5.0.0");chooser.setText("Escolha como deseja iniciar o sistema:");
+ QMessageBox chooser;chooser.setWindowTitle("AutoTEC Plus v5.0.1");chooser.setText("Escolha como deseja iniciar o sistema:");
  auto gui=chooser.addButton("Interface Gráfica",QMessageBox::AcceptRole);auto terminal=chooser.addButton("Terminal / CMD",QMessageBox::ActionRole);chooser.addButton(QMessageBox::Cancel);chooser.exec();
  if(chooser.clickedButton()==terminal){
 #ifdef Q_OS_WIN
