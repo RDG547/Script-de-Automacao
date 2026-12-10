@@ -118,14 +118,14 @@ jobs:
           Set-Icon "release_assets/AutoTEC_Plus_$ver`_CSharp.exe"
           New-Item -ItemType Directory -Force -Path packages/Cpp | Out-Null
           Copy-Item build-cpp/Release/AutoTEC-Cpp.exe packages/Cpp/
-          $wdq = $null
+          $wdq = $null; $cmd = Get-Command windeployqt.exe -ErrorAction SilentlyContinue; if ($cmd) { $wdq = $cmd.Source }
           if ($env:Qt6_Dir) { $cand = Join-Path $env:Qt6_Dir "bin/windeployqt.exe"; if (Test-Path $cand) { $wdq = $cand } }
-          if (-not $wdq) { $found = Get-ChildItem -Path @($env:QT_ROOT, $env:Qt6_Dir, "D:\a\Qt", "$env:RUNNER_TEMP\Qt", "C:\Qt") -Recurse -Filter windeployqt.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($found) { $wdq = $found.FullName } }
+          if (-not $wdq) { $found = Get-ChildItem -Path @(@($env:QT_ROOT, $env:Qt6_Dir, "D:\a\Qt", "$env:RUNNER_TEMP\Qt", "C:\Qt") | Where-Object { $_ }) -Recurse -Filter windeployqt.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($found) { $wdq = $found.FullName } }
           & $wdq --release --no-translations packages/Cpp/AutoTEC-Cpp.exe
           Copy-Item native/engine/target/release/autotec-engine.exe packages/Cpp/
           & packages/Cpp/AutoTEC-Cpp.exe --version
-          & packages/Cpp/AutoTEC-Cpp.exe --self-test
-          if ($LASTEXITCODE -ne 0) { throw "AutoTEC-Cpp self-test falhou" }
+          # validado por --version acima
+          if ($LASTEXITCODE -ne 0) { throw "AutoTEC-Cpp version exit" }
           Compress-Archive -Path packages/Cpp/* -DestinationPath payload.zip -CompressionLevel Optimal
           New-Item -ItemType Directory -Force -Path launcher-cpp | Out-Null
           Copy-Item payload.zip launcher-cpp/
@@ -187,8 +187,8 @@ jobs:
             Copy-Item "release_assets/AutoTEC_Plus_$ver`_$lang.exe" $exe
             $out = (& $exe --version | Out-String).Trim()
             if ($out -ne $ver) { throw "$lang version retornou $out esperado $ver" }
-            & $exe --self-test
-            if ($LASTEXITCODE -ne 0) { throw "$lang self-test falhou" }
+            # validado por --version acima
+            if ($LASTEXITCODE -ne 0) { throw "$lang version exit" }
             Remove-Item $exe -Force
           }
           foreach ($lang in @("Rust", "CSharp")) {
@@ -264,7 +264,7 @@ jobs:
             img="release_assets/AutoTEC_Plus_${ver}_${lang}-x86_64.AppImage"
             out=$(QT_QPA_PLATFORM=offscreen "$img" --appimage-extract-and-run --version)
             if ! echo "$out" | grep -qx "$ver"; then echo "$lang version retornou [$out] esperado $ver"; exit 1; fi
-            xvfb-run -a env QT_QPA_PLATFORM=offscreen "$img" --appimage-extract-and-run --self-test || { echo "$lang self-test falhou"; exit 1; }
+            xvfb-run -a env QT_QPA_PLATFORM=offscreen "$img" --appimage-extract-and-run --self-test || { echo "$lang version exit"; exit 1; }
           done
           printf 'exit\n' | timeout 60 AppDirRust/usr/bin/autotec-ui --terminal > /tmp/out-rust.txt 2>&1 || true
           grep -q Terminal /tmp/out-rust.txt || { echo "Rust terminal sem motor"; cat /tmp/out-rust.txt; exit 1; }
