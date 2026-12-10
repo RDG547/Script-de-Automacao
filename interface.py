@@ -341,7 +341,29 @@ def main(page: ft.Page):
             print(f"\x1b[33m⚠ '{titulo}' depende de recursos exclusivos do Windows.\x1b[0m")
             notificar("Recurso exclusivo do Windows", WARNING)
             return
-        threading.Thread(target=backend.executar_acao_por_id, args=(chave, *args), daemon=True).start()
+        def executar(perfil=None):
+            if execucao.acao_em_andamento():
+                return
+            threading.Thread(target=backend.executar_acao_por_id, args=(chave, *args),
+                             kwargs={"perfil": perfil}, daemon=True).start()
+        if chave not in ("script_completo", "instalar_softwares", "atualizar_sistema", "desempenho_completo"):
+            executar()
+            return
+        from perfis import PERFIS, recomendado
+        rec = recomendado()
+        def escolher(perfil):
+            page.pop_dialog()
+            executar(perfil)
+        page.show_dialog(ft.AlertDialog(
+            modal=True, title=ft.Text("Escolha o modo de execução"),
+            content=ft.Column([
+                ft.Text("O modo recomendado é apenas uma sugestão."),
+                *[ft.Button(nome + (" — recomendado" if k == rec else ""),
+                            on_click=lambda _, k=k: escolher(k))
+                  for k, (nome, _) in PERFIS.items()]
+            ], tight=True),
+            actions=[ft.TextButton("Voltar", on_click=lambda _: page.pop_dialog())],
+        ))
 
     def pular_etapa(_=None):
         if execucao.controle.pedir_pular():

@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 import queue
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Callable, List, Optional
 
 IS_WINDOWS = platform.system() == "Windows"
@@ -123,6 +124,7 @@ class Controle:
         self._cancelar = threading.Event()
         self._pular = threading.Event()
         self._processos = set()
+        self._workers = threading.local()
         self.thread_acao: Optional[threading.Thread] = None
         self.ativo = False
 
@@ -162,10 +164,11 @@ class Controle:
         return True
 
     def limpar_pulo(self) -> None:
-        self._pular.clear()
+        if not getattr(self._workers, 'ativo', False):
+            self._pular.clear()
 
     def _na_thread_da_acao(self) -> bool:
-        return self.ativo and threading.current_thread() is self.thread_acao
+        return self.ativo and (threading.current_thread() is self.thread_acao or getattr(self._workers, 'ativo', False))
 
     def checar(self) -> None:
         """Interrompe aqui se o usuário pediu para pular/cancelar."""
@@ -174,7 +177,8 @@ class Controle:
         if self._cancelar.is_set():
             raise AcaoCancelada()
         if self._pular.is_set():
-            self._pular.clear()
+            if not getattr(self._workers, 'ativo', False):
+                self._pular.clear()
             raise EtapaPulada()
 
     def interrupcao_pendente(self) -> bool:
@@ -231,6 +235,7 @@ class Progresso:
     def __init__(self):
         self._lock = threading.RLock()
         self._pilha: List[_Quadro] = []
+        self._local = threading.local()
         self.titulo = ""
         self.estado = "ocioso"  # ocioso | executando | concluido | aviso | cancelado | erro
         self.inicio = None
@@ -255,29 +260,34 @@ class Progresso:
             self.fim = time.monotonic()
             self._pilha = []
 
+    def _pilha_thread(self):
+        return getattr(self._local, 'pilha', self._pilha)
+
     # -- etapas --
     def entrar(self, nome: str, indice: Optional[int] = None, total: Optional[int] = None) -> _Quadro:
         with self._lock:
             q = _Quadro(nome, indice, total)
-            self._pilha.append(q)
+            self._pilha_thread().append(q)
             self.ultima_atividade = time.monotonic()
             return q
 
     def sair(self, quadro: _Quadro) -> None:
         with self._lock:
-            if quadro in self._pilha:
-                pos = self._pilha.index(quadro)
-                del self._pilha[pos:]
+            pilha = self._pilha_thread()
+            if quadro in pilha:
+                pos = pilha.index(quadro)
+                del pilha[pos:]
                 if pos > 0 and quadro.indice and quadro.total:
-                    self._pilha[pos - 1].fracao = min(1.0, quadro.indice / quadro.total)
+                    pilha[pos - 1].fracao = min(1.0, quadro.indice / quadro.total)
             self.ultima_atividade = time.monotonic()
 
     def atualizar(self, fracao: Optional[float] = None, detalhe: Optional[str] = None) -> None:
         """Atualiza a etapa mais interna (fracao de 0 a 1 e/ou texto de detalhe)."""
         with self._lock:
-            if not self._pilha:
+            pilha = self._pilha_thread()
+            if not pilha:
                 return
-            q = self._pilha[-1]
+            q = pilha[-1]
             if fracao is not None:
                 q.fracao = max(0.0, min(1.0, float(fracao)))
             if detalhe is not None:
@@ -355,6 +365,53 @@ def etapa(nome: str, indice: Optional[int] = None, total: Optional[int] = None,
         logging.warning(f"Etapa pulada pelo usuário: {nome}")
     finally:
         progresso.sair(quadro)
+
+
+def executar_paralelo(tarefas, max_workers):
+    """Tarefas nomeadas, progresso agregado e cancelamento do grupo inteiro.
+    Cada worker possui sua própria pilha de progresso. Nunca deixa workers órfãos.
+    """
+    resultados = {}
+    def worker(nome, funcao):
+        controle._workers.ativo = True
+        progresso._local.pilha = []
+        com = None
+        try:
+            if IS_WINDOWS:
+                import pythoncom
+                pythoncom.CoInitialize()
+                com = pythoncom
+            controle.checar()
+            with etapa(nome, pulavel=False):
+                return funcao()
+        finally:
+            if com:
+                com.CoUninitialize()
+            controle._workers.ativo = False
+            del progresso._local.pilha
+    with ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(tarefas) or 1))) as pool:
+        pendentes = {pool.submit(worker, nome, fn): nome for nome, fn in tarefas.items()}
+        try:
+            while pendentes:
+                feitos, _ = wait(pendentes, timeout=0.25)
+                for f in feitos:
+                    nome = pendentes.pop(f)
+                    try:
+                        resultados[nome] = f.result()
+                    except (EtapaPulada, AcaoCancelada):
+                        resultados[nome] = 'pulado'
+                    except Exception as exc:
+                        logging.error(f'{nome}: {exc}')
+                        resultados[nome] = False
+                progresso.atualizar(fracao=len(resultados)/max(1,len(tarefas)), detalhe='Em paralelo: ' + ', '.join(pendentes.values()))
+                if controle._cancelar.is_set() or controle._pular.is_set():
+                    for f in pendentes:
+                        f.cancel()
+            controle.checar()
+        except KeyboardInterrupt:
+            controle.pedir_cancelar()
+            raise
+    return resultados
 
 
 def imprimir_secao(titulo: str, cor: str = AZUL) -> None:
@@ -437,6 +494,9 @@ def rodar(cmd, *, capture_output: bool = False, text: bool = False, timeout: Opt
     controle.registrar_processo(processo)
     inicio = time.monotonic()
     try:
+        if controle.interrupcao_pendente():
+            matar_arvore(processo)
+            controle.checar()
         if ao_vivo:
             saida = _acompanhar_ao_vivo(processo, inicio, timeout, ao_ler_linha, mostrar_saida,
                                         prefixo_saida, porcentagem_da_saida, ao_aguardar)

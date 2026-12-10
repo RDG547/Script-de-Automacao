@@ -87,6 +87,12 @@ from execucao import (
     rodar,
 )
 from versao import TITULO_COMPLETO, VERSAO
+from perfis import PERFIS, limite, escolher_terminal
+from execucao import executar_paralelo
+
+# Instalações que podem compartilhar MSI ou gerenciadores ficam coordenadas.
+_trava_instalador = threading.RLock()
+_perfil_execucao = 'equilibrado'
 
 # Barra de progresso fixa na última linha + espelho para a interface gráfica
 instalar_console()
@@ -959,6 +965,13 @@ class InstaladorSoftware:
 
     @staticmethod
     def instalar(nome_do_software):
+        # Verificação e downloads oficiais são concorrentes; instalação é protegida.
+        with _trava_instalador:
+            controle.checar()
+            return InstaladorSoftware._instalar_serial(nome_do_software)
+
+    @staticmethod
+    def _instalar_serial(nome_do_software):
         """Instala um programa. Retorna 'instalado', 'ja_instalado' ou 'falhou'."""
         if not IS_WINDOWS:
             return "instalado" if InstaladorSoftware.instalar_software_linux(nome_do_software) else "falhou"
@@ -1037,14 +1050,42 @@ class InstaladorSoftware:
             "PowerPoint"
         ]
         caminho_area_trabalho = winshell.desktop()
+        public = winshell.desktop(common=True)
+        diretorios = list(dict.fromkeys([caminho_area_trabalho, public]))
+        alvos = {os.path.normcase(os.path.realpath(p)) for n in ordem_atalhos
+                 if (p := localizar_executavel(n))}
+        vistos = set()
+        # Priorizar atalhos públicos e nomes canônicos; só remover .lnk
+        # que apontam para executáveis conhecidos e não têm argumentos.
+        for pasta in reversed(diretorios):
+            try:
+                arquivos = sorted(os.listdir(pasta), key=lambda a: (a[:-4] not in ordem_atalhos, a.casefold()))
+            except OSError:
+                continue
+            for arquivo in arquivos:
+                if not arquivo.lower().endswith(".lnk"):
+                    continue
+                caminho = os.path.join(pasta, arquivo)
+                try:
+                    atalho = winshell.shortcut(caminho)
+                    alvo = os.path.normcase(os.path.realpath(os.path.expandvars(atalho.path or "")))
+                    if alvo not in alvos or (atalho.arguments or "").strip():
+                        continue
+                    if alvo in vistos:
+                        os.remove(caminho)
+                    else:
+                        vistos.add(alvo)
+                except (OSError, Exception) as exc:
+                    logging.debug(f"Não foi possível verificar {caminho}: {exc}")
         for nome in ordem_atalhos:
             caminho_atalho = os.path.join(caminho_area_trabalho, f"{nome}.lnk")
             if os.path.exists(caminho_atalho):
                 os.utime(caminho_atalho, None)  # Atualiza o timestamp para manter a ordem
             else:
                 caminho = localizar_executavel(nome)
-                if caminho:
+                if caminho and os.path.normcase(os.path.realpath(caminho)) not in vistos:
                     criar_atalho(nome, caminho, caminho_area_trabalho)
+                    vistos.add(os.path.normcase(os.path.realpath(caminho)))
 
 
 def instalar_softwares(lista=None):
@@ -1063,15 +1104,37 @@ def instalar_softwares(lista=None):
                 if not InstaladorSoftware.verificar_instalacao_do_chocolatey():
                     logging.warning("Chocolatey indisponível: vou tentar Winget/download direto.")
 
-    for i, nome in enumerate(lista, 1):
-        resultados[nome] = "pulado"
-        with etapa(nome, i, total):
-            print(f"{Fore.LIGHTBLUE_EX}➤ [{i}/{total}] {nome}{Style.RESET_ALL}")
-            resultados[nome] = InstaladorSoftware.instalar(nome)
-            simbolo = {"instalado": f"{Fore.GREEN}✓ instalado",
-                       "ja_instalado": f"{Fore.GREEN}✓ já estava instalado",
-                       "falhou": f"{Fore.RED}✗ falhou"}[resultados[nome]]
-            print(f"   {simbolo}{Style.RESET_ALL}")
+    def instalar_um(nome):
+        config = CONFIGURACAO_DE_SOFTWARE.get(nome, {})
+        # Download direto oficial, quando disponível, antes de entrar na fila MSI.
+        if IS_WINDOWS and config.get('download') and not localizar_executavel(nome):
+            url, tipo = config['download']
+            with tempfile.TemporaryDirectory(prefix="autotec_instalador_") as pasta:
+                destino = os.path.join(pasta, "setup.msi" if tipo == "msi" else "setup.exe")
+                if baixar_arquivo(url, destino, nome):
+                    with _trava_instalador:
+                        controle.checar()
+                        comando = (["msiexec.exe", "/i", destino, "/qn", "/norestart"]
+                                   if tipo == "msi" else [destino] + tipo.split(":", 1)[1].split())
+                        try:
+                            res = rodar(comando, capture_output=True, text=True, timeout=1800)
+                            # MSI ocupado: aguardar, sem iniciar fallback concorrente.
+                            for _ in range(12):
+                                if res.returncode != 1618:
+                                    break
+                                aguardar(5)
+                                res = rodar(comando, capture_output=True, text=True, timeout=1800)
+                            if res.returncode in CODIGOS_SUCESSO_INSTALACAO or localizar_executavel(nome):
+                                InstaladorSoftware._criar_atalhos(nome)
+                                return "instalado"
+                        except (OSError, subprocess.TimeoutExpired):
+                            logging.warning(f"{nome}: instalação direta falhou; tentando gerenciador.")
+        return InstaladorSoftware.instalar(nome)
+
+    respostas = executar_paralelo({nome: lambda nome=nome: instalar_um(nome) for nome in lista},
+                                  limite(_perfil_execucao))
+    resultados = {nome: (respostas.get(nome) if respostas.get(nome) in
+                  ("instalado", "ja_instalado", "pulado") else "falhou") for nome in lista}
 
     if IS_WINDOWS:
         try:
@@ -1110,7 +1173,7 @@ try {
     $buscador = $sessao.CreateUpdateSearcher()
 
     Emitir 'FASE' @('buscando')
-    $busca = $buscador.Search("IsInstalled=0 and IsHidden=0 and Type='Software'")
+    $busca = $buscador.Search("(IsInstalled=0 and IsHidden=0 and Type='Software') or (IsInstalled=0 and IsHidden=0 and Type='Driver') or (IsInstalled=0 and IsHidden=0 and BrowseOnly=1)")
 
     $lista = @()
     foreach ($u in $busca.Updates) {
@@ -1125,6 +1188,21 @@ try {
     if ($total -eq 0) { Emitir 'FIM' @(0, 0, 0); exit 0 }
 
     $i = 0; $falhas = 0; $reiniciar = $false
+    # Baixar antes de aguardar a fila de instalação de aplicativos.
+    $downloads = New-Object -ComObject Microsoft.Update.UpdateColl
+    foreach ($u in $lista) {
+        if (-not $u.EulaAccepted) { try { $u.AcceptEula() } catch {} }
+        if (-not $u.IsDownloaded) { [void]$downloads.Add($u) }
+    }
+    if ($downloads.Count -gt 0) {
+        Emitir 'FASE' @('baixando')
+        $baixador = $sessao.CreateUpdateDownloader()
+        $baixador.Updates = $downloads
+        try { [void]$baixador.Download() } catch { Emitir 'IGNORADA' @('Download em lote: tentando individualmente') }
+    }
+    if ($env:AUTOTEC_UPDATE_GATE) {
+        while (-not (Test-Path -LiteralPath $env:AUTOTEC_UPDATE_GATE)) { Start-Sleep -Seconds 1 }
+    }
     foreach ($u in $lista) {
         $i++
         $titulo = $u.Title
@@ -1574,7 +1652,7 @@ class ConfiguradorWindows:
             logging.info("Todos os serviços dependentes do Windows Update estão funcionando corretamente.")
 
     @staticmethod
-    def instalar_atualizacoes_windows_update():
+    def instalar_atualizacoes_windows_update(gate=None):
         """
         Procura, baixa e instala as atualizações pela API nativa do Windows Update
         (a mesma que o PSWindowsUpdate usa por baixo), uma por vez, mostrando o
@@ -1669,6 +1747,7 @@ class ConfiguradorWindows:
             resultado = rodar(
                 ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                  "-File", caminho_script],
+                env=dict(os.environ, AUTOTEC_UPDATE_GATE=gate or ""),
                 ao_ler_linha=ao_ler_linha, ao_aguardar=ao_aguardar,
             )
         except OSError as e:
@@ -1713,14 +1792,14 @@ class ConfiguradorWindows:
             return False, False
 
     @staticmethod
-    def verificar_e_instalar_atualizacoes():
+    def verificar_e_instalar_atualizacoes(gate=None, disco_verificado=False):
         """Prepara o Windows Update e instala as atualizações, com progresso. Retorna True/False."""
         logging.info("Iniciando processo de verificação e instalação de atualizações do Windows...")
         resultado = {"ok": False}
 
         with etapa("Preparando o Windows Update", 1, 2):
             configurar_politica_execucao()
-            if not ConfiguradorWindows.verificar_espaco_disco():
+            if not disco_verificado and not ConfiguradorWindows.verificar_espaco_disco():
                 logging.warning("Espaço em disco insuficiente para atualizações mesmo após tentativa de limpeza.")
                 if not ConfiguradorWindows.mostrar_dialogo_espaco_insuficiente():
                     logging.info("Atualização cancelada por falta de espaço em disco.")
@@ -1731,9 +1810,9 @@ class ConfiguradorWindows:
                 logging.error("Não foi possível ativar o serviço Windows Update. Tentando mesmo assim...")
 
         with etapa("Baixando e instalando atualizações", 2, 2):
-            ok, _ = ConfiguradorWindows.instalar_atualizacoes_windows_update()
+            ok, _ = ConfiguradorWindows.instalar_atualizacoes_windows_update(gate)
             if not ok:
-                ok, _ = ConfiguradorWindows.verificar_e_instalar_atualizacoes_windows_nativo()
+                logging.warning('Windows Update não confirmou a conclusão; execute novamente. Não será iniciado um fallback em segundo plano.')
             resultado["ok"] = ok
         return resultado["ok"]
 
@@ -1747,10 +1826,9 @@ class ConfiguradorWindows:
 
     @staticmethod
     def desativar_servicos_do_windows():
-        """Desativa serviços como SysMain e Windows Update."""
+        """Ajusta SysMain sem desativar o Windows Update."""
         servicos = {
-            "SysMain": "Serviço SysMain (Superfetch)",
-            "wuauserv": "Serviço Windows Update"
+            "SysMain": "Serviço SysMain (Superfetch)"
         }
 
         for nome_servico, descricao_servico in servicos.items():
@@ -2745,17 +2823,26 @@ def executar_script_completo():
         else:
             logging.info(f"Espaço em disco suficiente: {espaco_livre_gb:.2f} GB")
 
-    with etapa("Ativação do Windows", 2, total, secao=True):
-        AtivadorWindows.verificar_e_ativar_windows()
-
-    with etapa("Instalação de softwares", 3, total, secao=True):
-        instalar_softwares(SOFTWARES_SCRIPT_COMPLETO)
-
-    with etapa("Atualização do Windows", 4, total, secao=True):
-        if ConfiguradorWindows.verificar_e_instalar_atualizacoes():
-            logging.info("Atualizações do Windows concluídas.")
-        else:
-            logging.warning("A atualização do Windows não foi concluída (veja as mensagens acima).")
+    disco_ok = ConfiguradorWindows.verificar_espaco_disco()
+    if not disco_ok:
+        logging.warning("Espaço insuficiente: operação completa interrompida para proteger o sistema.")
+        return False
+    resultados = {}
+    with etapa("Etapas 2–4 em paralelo", 2, total, secao=True):
+        with tempfile.TemporaryDirectory(prefix="autotec_update_") as pasta:
+            gate = os.path.join(pasta, "instalacoes_finalizadas")
+            def softwares():
+                try:
+                    return instalar_softwares(SOFTWARES_SCRIPT_COMPLETO)
+                finally:
+                    # Liberar WUA somente após terminar a fila de instaladores.
+                    with open(gate, "w", encoding="utf-8"):
+                        pass
+            resultados = executar_paralelo({
+                "2. Verificação de licença do Windows": AtivadorWindows.verificar_ativacao_do_windows,
+                "3. Instalação de softwares": softwares,
+                "4. Windows Update (inclui opcionais e drivers)": lambda: ConfiguradorWindows.verificar_e_instalar_atualizacoes(gate, True),
+            }, 3)
 
     with etapa("Desativação de serviços", 5, total, secao=True):
         ConfiguradorWindows.desativar_servicos_do_windows()
@@ -2768,6 +2855,9 @@ def executar_script_completo():
         print(f"{Fore.GREEN}✓ Atalhos organizados.{Style.RESET_ALL}")
 
     esperar_usuario()
+    return not any(v is False or v == "pulado" or
+                   (isinstance(v, dict) and "falhou" in v.values())
+                   for v in resultados.values())
 
 
 def atualizar_sistema():
@@ -2848,12 +2938,22 @@ ACOES = {
 }
 
 
-def executar_acao_por_id(chave, *args, **kwargs):
+def executar_acao_por_id(chave, *args, perfil=None, **kwargs):
     """Roda uma ação do dicionário ACOES (com progresso, pular e cancelar)."""
     titulo, funcao, so_windows = ACOES[chave]
     if so_windows and not IS_WINDOWS:
         print(f"{Fore.YELLOW}⚠ '{titulo}' depende de recursos exclusivos do Windows.{Style.RESET_ALL}")
         return "erro"
+    global _perfil_execucao
+    if chave in ('script_completo', 'instalar_softwares', 'atualizar_sistema', 'desempenho_completo'):
+        if perfil is None:
+            perfil = escolher_terminal()
+        if perfil is None:
+            return 'cancelado'
+        if perfil not in PERFIS:
+            raise ValueError('Perfil inválido')
+        _perfil_execucao = perfil
+        print(f'Modo escolhido: {PERFIS[perfil][0]}')
     estado = executar_acao(titulo, funcao, *args, **kwargs)
     if estado in ("concluido", "aviso"):
         emitir_som_conclusao()

@@ -1,4 +1,4 @@
-name: Build AutoTEC Plus v4 (EXE + AppImage)
+name: Build AutoTEC Plus Python (EXE + AppImage)
 
 on:
   workflow_dispatch:
@@ -57,13 +57,13 @@ jobs:
       - name: Verificações antes do build
         run: python ci/verificar_build.py
 
-      - name: Compilar AutoTEC_Plus_v4.exe
+      - name: Compilar AutoTEC_Plus_5.0.0_Python.exe
         run: |
-          pyinstaller --noconfirm --onefile --console --uac-admin --icon="icon.ico" --name="AutoTEC_Plus_v4" --add-data="icon.ico;." --add-data="config_interface.json;." --add-data="audio_conclusao.wav;." --add-data="audioz.wav;." --add-data="recursos;recursos" --collect-all flet --collect-all flet_desktop --hidden-import=psutil --hidden-import=pywinauto --hidden-import=pyautogui --hidden-import=colorama --hidden-import=winshell --hidden-import=elevate --hidden-import=comtypes --hidden-import=comtypes.stream main.py
+          pyinstaller --noconfirm --onefile --console --uac-admin --icon="icon.ico" --name="AutoTEC_Plus_5.0.0_Python" --add-data="icon.ico;." --add-data="config_interface.json;." --add-data="audio_conclusao.wav;." --add-data="audioz.wav;." --add-data="recursos;recursos" --collect-all flet --collect-all flet_desktop --hidden-import=psutil --hidden-import=pywinauto --hidden-import=pyautogui --hidden-import=colorama --hidden-import=winshell --hidden-import=elevate --hidden-import=comtypes --hidden-import=comtypes.stream main.py
 
       - name: Conferir se o cliente Flet foi embutido no EXE
         run: |
-          $conteudo = pyi-archive_viewer -l -b dist/AutoTEC_Plus_v4.exe
+          $conteudo = pyi-archive_viewer -l -b dist/AutoTEC_Plus_5.0.0_Python.exe
           if (-not ($conteudo | Select-String -SimpleMatch "flet-windows.zip")) {
             Write-Error "flet-windows.zip NAO foi embutido no EXE (o flet-cli foi instalado?)."
             exit 1
@@ -73,8 +73,8 @@ jobs:
       - name: Salvar artefato Windows EXE
         uses: actions/upload-artifact@v4
         with:
-          name: AutoTEC_Plus_v4-Windows-EXE
-          path: dist/AutoTEC_Plus_v4.exe
+          name: AutoTEC_Plus_5.0.0_Python-Windows-EXE
+          path: dist/AutoTEC_Plus_5.0.0_Python.exe
 
   build-linux-appimage:
     needs: versao
@@ -100,33 +100,33 @@ jobs:
 
       - name: Compilar binario Linux com PyInstaller
         run: |
-          pyinstaller --noconfirm --onedir --console --name="AutoTEC_Plus_v4" --add-data="icon.ico:." --add-data="config_interface.json:." --add-data="audio_conclusao.wav:." --add-data="audioz.wav:." --add-data="recursos:recursos" --collect-all flet --collect-all flet_desktop --hidden-import=psutil --hidden-import=colorama --hidden-import=requests main.py
+          pyinstaller --noconfirm --onedir --console --name="AutoTEC_Plus_5.0.0_Python" --add-data="icon.ico:." --add-data="config_interface.json:." --add-data="audio_conclusao.wav:." --add-data="audioz.wav:." --add-data="recursos:recursos" --collect-all flet --collect-all flet_desktop --hidden-import=psutil --hidden-import=colorama --hidden-import=requests main.py
 
       - name: Montar AppDir e gerar AppImage
         env:
           VERSAO: ${{ needs.versao.outputs.versao }}
         run: |
           mkdir -p AppDir/usr/bin
-          cp -r dist/AutoTEC_Plus_v4/* AppDir/usr/bin/
+          cp -r dist/AutoTEC_Plus_5.0.0_Python/* AppDir/usr/bin/
           if [ -f "recursos/app_icon.png" ]; then
-            cp "recursos/app_icon.png" "AppDir/AutoTEC_Plus_v4.png"
+            cp "recursos/app_icon.png" "AppDir/AutoTEC_Plus_5.0.0_Python.png"
           else
-            cp "icon.ico" "AppDir/AutoTEC_Plus_v4.png"
+            cp "icon.ico" "AppDir/AutoTEC_Plus_5.0.0_Python.png"
           fi
-          printf '[Desktop Entry]\nType=Application\nName=AutoTEC Plus v%s\nExec=AppRun\nIcon=AutoTEC_Plus_v4\nCategories=System;\nTerminal=true\n' "$VERSAO" > AppDir/AutoTEC_Plus_v4.desktop
-          printf '#!/usr/bin/env bash\nHERE="$(dirname "$(readlink -f "${0}")")"\nif [ -z "$APPIMAGE_EXTRACT_AND_RUN" ]; then\n  export APPIMAGE_EXTRACT_AND_RUN=1\n  exec "${APPIMAGE:-${HERE}/AppRun}" "$@"\nfi\nexec "${HERE}/usr/bin/AutoTEC_Plus_v4" "$@"\n' > AppDir/AppRun
+          printf '[Desktop Entry]\nType=Application\nName=AutoTEC Plus v%s\nExec=AppRun\nIcon=AutoTEC_Plus_5.0.0_Python\nCategories=System;\nTerminal=true\n' "$VERSAO" > AppDir/AutoTEC_Plus_5.0.0_Python.desktop
+          printf '#!/usr/bin/env bash\nHERE="$(dirname "$(readlink -f "${0}")")"\nif [ -z "$APPIMAGE_EXTRACT_AND_RUN" ]; then\n  export APPIMAGE_EXTRACT_AND_RUN=1\n  exec "${APPIMAGE:-${HERE}/AppRun}" "$@"\nfi\nexec "${HERE}/usr/bin/AutoTEC_Plus_5.0.0_Python" "$@"\n' > AppDir/AppRun
           chmod -R a+rX AppDir
-          chmod 0755 AppDir/AppRun AppDir/usr/bin/AutoTEC_Plus_v4
+          chmod 0755 AppDir/AppRun AppDir/usr/bin/AutoTEC_Plus_5.0.0_Python
           wget -q -O appimagetool-x86_64.AppImage "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
           chmod +x appimagetool-x86_64.AppImage
-          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool-x86_64.AppImage AppDir AutoTEC_Plus_v4-x86_64.AppImage
-          chmod +x AutoTEC_Plus_v4-x86_64.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool-x86_64.AppImage AppDir AutoTEC_Plus_5.0.0_Python-x86_64.AppImage
+          chmod +x AutoTEC_Plus_5.0.0_Python-x86_64.AppImage
 
       - name: Salvar artefato Linux AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: AutoTEC_Plus_v4-Linux-AppImage
-          path: AutoTEC_Plus_v4-x86_64.AppImage
+          name: AutoTEC_Plus_5.0.0_Python-Linux-AppImage
+          path: AutoTEC_Plus_5.0.0_Python-x86_64.AppImage
 
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -138,13 +138,13 @@ jobs:
       - name: Baixar artefato EXE
         uses: actions/download-artifact@v4
         with:
-          name: AutoTEC_Plus_v4-Windows-EXE
+          name: AutoTEC_Plus_5.0.0_Python-Windows-EXE
           path: release_assets
 
       - name: Baixar artefato AppImage
         uses: actions/download-artifact@v4
         with:
-          name: AutoTEC_Plus_v4-Linux-AppImage
+          name: AutoTEC_Plus_5.0.0_Python-Linux-AppImage
           path: release_assets
 
       - name: Publicar na GitHub Release
