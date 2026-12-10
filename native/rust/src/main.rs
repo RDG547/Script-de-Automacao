@@ -18,7 +18,7 @@ fn elevate(terminal:bool)->bool{
 #[cfg(not(windows))]
 fn elevate(_terminal:bool)->bool{true}
 fn main()->Result<(),slint::PlatformError>{
- let a:Vec<String>=std::env::args().collect();if a.iter().any(|x|x=="--version"){println!("5.0.1");return Ok(());}
+ let a:Vec<String>=std::env::args().collect();if a.iter().any(|x|x=="--version"){println!("5.1.0");return Ok(());}
  let _=elevate(a.iter().any(|x|x=="--terminal"));
  if a.iter().any(|x|x=="--terminal"){let r=Command::new(engine()).arg("--terminal").status();std::process::exit(r.ok().and_then(|s|s.code()).unwrap_or(1));}
  let ui=Dashboard::new()?;let active=Arc::new(AtomicBool::new(false));let stdin:Arc<Mutex<Option<ChildStdin>>>=Arc::new(Mutex::new(None));
