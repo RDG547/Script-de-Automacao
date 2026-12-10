@@ -3,6 +3,7 @@
 #include <QTimer>
 #include <QFileInfo>
 #include <iostream>
+#include <functional>
 
 static QString enginePath(){
 #ifdef Q_OS_WIN
@@ -76,6 +77,6 @@ public:
 int main(int argc,char** argv){
  QCoreApplication::setApplicationName("AutoTEC-Cpp");
  if(argc>1&&QString::fromLocal8Bit(argv[1])=="--version"){std::cout<<"5.0.0\n";return 0;}
- if(argc>1&&QString::fromLocal8Bit(argv[1])=="--terminal"){QCoreApplication app(argc,argv);return QProcess::execute(enginePath(),{"--terminal"});}
+ if(argc>1&&QString::fromLocal8Bit(argv[1])=="--terminal"){QCoreApplication app(argc,argv);QProcess p;p.setProcessChannelMode(QProcess::ForwardedChannels);p.setInputChannelMode(QProcess::ForwardedInputChannel);p.start(enginePath(),{"--terminal"});if(!p.waitForStarted())return 1;p.waitForFinished(-1);return p.exitCode();}
  QApplication app(argc,argv);Dashboard d;d.show();return app.exec();
 }

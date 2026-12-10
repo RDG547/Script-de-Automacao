@@ -3,11 +3,21 @@ use sysinfo::{System,Disks};
 const APPS:[&str;6]=["reader","chrome","firefox","winrar","vlc","office"];
 const ACTIONS:[&str;8]=["script_completo","instalar_softwares","atualizar_sistema","ativar_windows","ativar_office","desempenho_completo","desativar_servicos","aparencia"];
 type Flag=Arc<AtomicBool>;
+#[derive(Clone)]
+struct Control{cancelled:Flag,stage:Arc<Mutex<Flag>>}
+impl Control{
+ fn new()->Self{Self{cancelled:Arc::new(AtomicBool::new(false)),stage:Arc::new(Mutex::new(Arc::new(AtomicBool::new(false))))}}
+ fn cancel(&self){self.cancelled.store(true,Ordering::SeqCst);self.skip();}
+ fn skip(&self){self.stage.lock().unwrap().store(true,Ordering::SeqCst);}
+ fn next(&self)->Flag{let mut current=self.stage.lock().unwrap();let f=Arc::new(AtomicBool::new(self.cancelled.load(Ordering::SeqCst)));*current=f.clone();f}
+ fn cancelled(&self)->bool{self.cancelled.load(Ordering::SeqCst)}
+}
 fn say(s:&str){println!("{s}");let _=io::stdout().flush();}
 fn progress(n:u8,s:&str){say(&format!("@@PROGRESS|{n}|{s}"));}
+fn system_metrics()->System{let mut s=System::new();s.refresh_memory();s.refresh_cpu_all();s}
 fn recommend(s:&System)->&'static str{if s.total_memory()<6*1024u64.pow(3)||s.cpus().len()<4{"economico"}else if s.total_memory()>=16*1024u64.pow(3)&&s.cpus().len()>=8{"turbo"}else{"equilibrado"}}
-fn limit(p:&str)->usize{match p{"economico"=>2,"equilibrado"=>3,"turbo"=>6,"automatico"=>{let mut s=System::new_all();s.refresh_cpu_usage();if s.used_memory().saturating_mul(100)/s.total_memory().max(1)>=85||s.global_cpu_usage()>=85.0{2}else{limit(recommend(&s))}},_=>0}}
-fn metrics(){let mut s=System::new_all();thread::sleep(Duration::from_millis(250));s.refresh_cpu_usage();let d=Disks::new_with_refreshed_list();let(t,f)=d.list().iter().fold((0u64,0u64),|(t,f),d|(t.saturating_add(d.total_space()),f.saturating_add(d.available_space())));say(&format!("@@METRICS|{:.0}|{}|{}|{}",s.global_cpu_usage(),s.used_memory().saturating_mul(100)/s.total_memory().max(1),if t==0{0}else{100-f.saturating_mul(100)/t},recommend(&s)));}
+fn limit(p:&str)->usize{match p{"economico"=>2,"equilibrado"=>3,"turbo"=>6,"automatico"=>{let mut s=system_metrics();s.refresh_cpu_usage();if s.used_memory().saturating_mul(100)/s.total_memory().max(1)>=85||s.global_cpu_usage()>=85.0{2}else{limit(recommend(&s))}},_=>0}}
+fn metrics(){let mut s=system_metrics();thread::sleep(Duration::from_millis(250));s.refresh_cpu_usage();let d=Disks::new_with_refreshed_list();let(t,f)=d.list().iter().fold((0u64,0u64),|(t,f),d|(t.saturating_add(d.total_space()),f.saturating_add(d.available_space())));say(&format!("@@METRICS|{:.0}|{}|{}|{}",s.global_cpu_usage(),s.used_memory().saturating_mul(100)/s.total_memory().max(1),if t==0{0}else{100-f.saturating_mul(100)/t},recommend(&s)));}
 fn ps(code:&str)->Command{let mut c=Command::new("powershell.exe");c.args(["-NoProfile","-NonInteractive","-Command",code]);c}
 fn command(mut c:Command,stop:&Flag)->bool{
  if stop.load(Ordering::SeqCst){return false;}
@@ -37,26 +47,31 @@ fn install(apps:&[String],workers:usize,stop:&Flag)->bool{
  if !r{ok.store(false,Ordering::SeqCst);say(&format!("Falha: {a}"));}else{say(&format!("Concluído: {a}"));}
  });}});ok.load(Ordering::SeqCst)&&!stop.load(Ordering::SeqCst)
 }
-fn full(apps:&[String],workers:usize,stop:&Flag)->bool{
- progress(5,"1. Verificação");if !task("preflight",stop){return false;}
- if !cfg!(windows){let a=install(apps,workers,stop);let b=update(stop,None);return a&&b;}
+fn full(apps:&[String],workers:usize,control:&Control)->bool{
+ let first=control.next();progress(5,"1. Verificação");if !task("preflight",&first){return false;}
+ if !cfg!(windows){let a=install(apps,workers,&control.next());let b=!control.cancelled()&&update(&control.next(),None);return a&&b;}
+ let group=control.next();let stop=&group;
  let dir=match temp(){Some(p)=>p,None=>return false};let gate=dir.join("software-done");
  progress(15,"2–4. Licença, programas e atualizações");
  let(a,b,c)=thread::scope(|sc|{let l=sc.spawn(||task("ativar_windows",stop));let u=sc.spawn(||update(stop,Some(&gate)));let s=install(apps,workers,stop);if fs::write(&gate,b"done").is_err(){stop.store(true,Ordering::SeqCst);} (l.join().unwrap_or(false),s,u.join().unwrap_or(false))});
- let _=fs::remove_dir_all(dir);if stop.load(Ordering::SeqCst){return false;}
- progress(65,"5. Serviços");let d=task("desativar_servicos",stop);progress(80,"6. Aparência");let e=task("aparencia",stop);progress(95,"7. Atalhos");let f=task("atalhos",stop);a&&b&&c&&d&&e&&f
+ let _=fs::remove_dir_all(dir);if control.cancelled(){return false;}
+ progress(65,"5. Serviços");let d=task("desativar_servicos",&control.next());if control.cancelled(){return false;}progress(80,"6. Aparência");let e=task("aparencia",&control.next());if control.cancelled(){return false;}progress(95,"7. Atalhos");let f=task("atalhos",&control.next());a&&b&&c&&d&&e&&f
 }
-fn execute(a:&str,p:&str,apps:&[String],stop:&Flag)->bool{
+fn execute(a:&str,p:&str,apps:&[String],control:&Control)->bool{
+ let stage=control.next();let stop=&stage;
  let n=limit(p);if n==0||!ACTIONS.contains(&a)||apps.iter().any(|a|!APPS.contains(&a.as_str())){say("Ação, perfil ou programa inválido.");return false;}
  if !admin(){say("Execute como administrador (Windows) ou root (Linux).");return false;}
- progress(0,"Iniciando");let ok=match a{"script_completo"=>full(apps,n,stop),"instalar_softwares"=>{let r=install(apps,n,stop);if cfg!(windows)&&!stop.load(Ordering::SeqCst){let b=task("atalhos",stop);r&&b}else{r}},"atualizar_sistema"=>{let r=update(stop,None);if cfg!(windows)&&!stop.load(Ordering::SeqCst){let b=task("atualizar_apps",stop);r&&b}else{r}},"desempenho_completo"=>{let x=task("desativar_servicos",stop);let y=task("aparencia",stop);x&&y},_=>task(a,stop)};
+ progress(0,"Iniciando");let ok=match a{"script_completo"=>full(apps,n,control),"instalar_softwares"=>{let r=install(apps,n,stop);if cfg!(windows)&&!stop.load(Ordering::SeqCst){let b=task("atalhos",stop);r&&b}else{r}},"atualizar_sistema"=>{let r=update(stop,None);if cfg!(windows)&&!stop.load(Ordering::SeqCst){let b=task("atualizar_apps",stop);r&&b}else{r}},"desempenho_completo"=>{let x=task("desativar_servicos",stop);let y=task("aparencia",stop);x&&y},_=>task(a,stop)};
  if ok{progress(100,"Concluído");}else{say("Ação não concluída integralmente.");}ok
 }
 fn input(s:&str)->String{print!("{s}");let _=io::stdout().flush();let mut r=String::new();let _=io::stdin().read_line(&mut r);r.trim().to_owned()}
 fn main(){
- let args:Vec<String>=env::args().skip(1).collect();match args.first().map(String::as_str){Some("--version")=>{say("5.0.0");return;},Some("--metrics")=>{metrics();return;},Some("--self-test")=>{assert_eq!(limit("economico"),2);assert_eq!(limit("equilibrado"),3);assert_eq!(limit("turbo"),6);assert_eq!(limit("invalid"),0);assert!(include_str!("updates.ps1").contains("BrowseOnly=1"));say("OK");return;},_=>{}}
- let(a,p,apps)=if args.len()>=2&&args[0]!="--terminal"{(args[0].clone(),args[1].clone(),args.get(2).map(|s|s.split(',').filter(|x|!x.is_empty()).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_else(||APPS.iter().map(|s|s.to_string()).collect()))}else{
+ let args:Vec<String>=env::args().skip(1).collect();match args.first().map(String::as_str){Some("--version")=>{say("5.0.0");return;},Some("--metrics")=>{metrics();return;},Some("--self-test")=>{assert_eq!(limit("economico"),2);assert_eq!(limit("equilibrado"),3);assert_eq!(limit("turbo"),6);assert_eq!(limit("invalid"),0);assert!(include_str!("updates.ps1").contains("BrowseOnly=1"));let c=Control::new();let stage=c.next();c.skip();assert!(stage.load(Ordering::SeqCst));assert!(!c.next().load(Ordering::SeqCst));c.cancel();assert!(c.next().load(Ordering::SeqCst));say("OK");return;},_=>{}}
+ let(a,p,mut apps)=if args.len()>=2&&args[0]!="--terminal"{(args[0].clone(),args[1].clone(),args.get(2).map(|s|s.split(',').filter(|x|!x.is_empty()).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_else(||APPS.iter().map(|s|s.to_string()).collect()))}else{
  say("AutoTEC Plus v5.0.0 — Terminal");for(i,a)in ACTIONS.iter().enumerate(){say(&format!("{}. {a}",i+1));}let i=input("Ação (1–8): ").parse::<usize>().unwrap_or(0);if !(1..=8).contains(&i){return;}metrics();say("1. Econômico  2. Equilibrado  3. Turbo  4. Automático");let p=match input("Modo: ").as_str(){"1"=>"economico","2"=>"equilibrado","3"=>"turbo","4"=>"automatico",_=>return};
  let mut apps=APPS.iter().map(|s|s.to_string()).collect::<Vec<_>>();if ACTIONS[i-1]=="instalar_softwares"{say("reader,chrome,firefox,winrar,vlc,office");let v=input("IDs por vírgula (vazio = todos): ");if !v.is_empty(){apps=v.split(',').map(|s|s.trim().to_owned()).collect();}}(ACTIONS[i-1].to_owned(),p.to_owned(),apps)};
- let stop=Arc::new(AtomicBool::new(false));let f=stop.clone();thread::spawn(move||{for l in io::stdin().lock().lines().map_while(Result::ok){if ["cancel","skip","cancelar","pular"].contains(&l.trim()){f.store(true,Ordering::SeqCst);break;}}});if !execute(&a,&p,&apps,&stop){std::process::exit(1);}
+ if a=="script_completo"{apps.retain(|x|x!="vlc");}
+ let control=Control::new();let ctl=control.clone();
+ thread::spawn(move||{for l in io::stdin().lock().lines().map_while(Result::ok){match l.trim(){"cancel"|"cancelar"=>{ctl.cancel();break;},"skip"|"pular"=>ctl.skip(),_=>{}}}});
+ if !execute(&a,&p,&apps,&control){std::process::exit(1);}
 }

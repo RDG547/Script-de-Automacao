@@ -7,7 +7,7 @@ Quatro edições: Python/Flet, C#/Avalonia, C++/Qt, Rust/Slint. As três ediçõ
 - Opcionais e drivers: busca via Windows Update. Não ignora políticas existentes ou atualizações ocultas.
 - Licenças nativas: ativação oficial da licença instalada. Office nativo usa Winget Microsoft.Office ou instalador autorizado, não necessariamente a edição 2019 existente no Python.
 - Atalhos: deduplicação por executável conhecido, atalhos com argumentos preservados. Windows Update permanece habilitado.
-- Cancelamento e pulo: atualmente o pulo nativo interrompe toda a ação; precisa ser separado por etapa antes da versão estável.
+- Cancelamento e pulo: em ações completas, pulo interrompe o grupo/etapa atual e segue para a próxima etapa; em ações unitárias, pulo encerra a operação. Cancelar interrompe toda a ação.
 - Linux: gerenciador disponível; Office equivalente LibreOffice. Funções de licença/serviços/aparência do Windows não são suportadas no Linux.
 - Execute como administrador no Windows ou root no Linux. As novas interfaces não fazem elevação automática ainda. Linux Qt requer bibliotecas Qt6 instaladas.
 - Os builds nativos são de desenvolvimento até validar visualmente em Windows/Linux, verificar instalações reais, atualizações, atalhos e aparência. Smoke tests não demonstram equivalência completa.
