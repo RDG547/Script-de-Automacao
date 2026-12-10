@@ -644,7 +644,7 @@ def main(page: ft.Page):
                     ],
                     spacing=16,
                 ),
-                ft.Text("Ações Rápidas", size=16, weight=ft.FontWeight.W_600, color="#ffffff"),
+                ft.Text("Ativação do Windows e Console", size=18, weight=ft.FontWeight.W_600), ft.Row([botao_acao("Ativar Windows", Icons.VPN_KEY_ROUNDED, "ativar_windows", expandir=True), botao_acao("Ativar Office", Icons.WORK_ROUNDED, "ativar_office", expandir=True), ft.Button("Console (logo abaixo, nesta mesma tela)", on_click=lambda _: alternar_console(), expand=True)], spacing=12), ft.Text("Ações Rápidas", size=16, weight=ft.FontWeight.W_600, color="#ffffff"),
                 ft.Row(
                     [
                         botao_acao("Executar Script Completo", Icons.PLAY_ARROW_ROUNDED, "script_completo", principal=True),
