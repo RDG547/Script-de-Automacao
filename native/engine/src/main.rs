@@ -1,4 +1,4 @@
-use std::{env,fs,io::{self,BufRead,Write},path::PathBuf,process::{Command,Stdio},sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}},thread,time::{Duration,SystemTime,UNIX_EPOCH}};
+use std::{env,fs,io::{self,BufRead,Write},path::PathBuf,process::{Command,Stdio},sync::{Arc,Mutex,OnceLock,atomic::{AtomicBool,Ordering}},thread,time::{Duration,SystemTime,UNIX_EPOCH}};
 use sysinfo::{System,Disks};
 const APPS:[&str;6]=["reader","chrome","firefox","winrar","vlc","office"];
 const ACTIONS:[&str;8]=["script_completo","instalar_softwares","atualizar_sistema","ativar_windows","ativar_office","desempenho_completo","desativar_servicos","aparencia"];
@@ -12,7 +12,25 @@ impl Control{
  fn next(&self)->Flag{let mut current=self.stage.lock().unwrap();let f=Arc::new(AtomicBool::new(self.cancelled.load(Ordering::SeqCst)));*current=f.clone();f}
  fn cancelled(&self)->bool{self.cancelled.load(Ordering::SeqCst)}
 }
-fn say(s:&str){println!("{s}");let _=io::stdout().flush();}
+static LOG:OnceLock<Mutex<fs::File>>=OnceLock::new();
+fn say(s:&str){println!("{s}");let _=io::stdout().flush();if let Some(log)=LOG.get(){if let Ok(mut f)=log.lock(){let _=writeln!(f,"{s}");}}}
+fn start_log(){
+ let folder=if cfg!(windows){env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(env::temp_dir).join("AutoTEC Plus").join("logs")}else{PathBuf::from("/var/log/autotec-plus")};
+ if fs::create_dir_all(&folder).is_err(){say("Aviso: pasta de logs indisponível.");return;}
+ let stamp=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+ let path=folder.join(format!("acao-{stamp}-{}.log",std::process::id()));
+ match fs::OpenOptions::new().create_new(true).write(true).open(&path){Ok(f)=>{let _=LOG.set(Mutex::new(f));say(&format!("Log: {}",path.display()));},Err(e)=>say(&format!("Aviso: {e}"))}
+}
+#[cfg(windows)]
+fn finish_sound(){
+ #[link(name="winmm")]
+ extern "system" { fn PlaySoundW(sound:*const u16,module:isize,flags:u32)->i32; }
+ let wav=include_bytes!("../../../audio_conclusao.wav");
+ unsafe {let _=PlaySoundW(wav.as_ptr().cast(),0,0x0004);}
+}
+#[cfg(not(windows))]
+fn finish_sound(){let _=io::stdout().write_all(b"\x07");let _=io::stdout().flush();}
+
 fn progress(n:u8,s:&str){say(&format!("@@PROGRESS|{n}|{s}"));}
 fn system_metrics()->System{let mut s=System::new();s.refresh_memory();s.refresh_cpu_all();s}
 fn recommend(s:&System)->&'static str{if s.total_memory()<6*1024u64.pow(3)||s.cpus().len()<4{"economico"}else if s.total_memory()>=16*1024u64.pow(3)&&s.cpus().len()>=8{"turbo"}else{"equilibrado"}}
@@ -61,8 +79,8 @@ fn execute(a:&str,p:&str,apps:&[String],control:&Control)->bool{
  let stage=control.next();let stop=&stage;
  let n=limit(p);if n==0||!ACTIONS.contains(&a)||apps.iter().any(|a|!APPS.contains(&a.as_str())){say("Ação, perfil ou programa inválido.");return false;}
  if !admin(){say("Execute como administrador (Windows) ou root (Linux).");return false;}
- progress(0,"Iniciando");let ok=match a{"script_completo"=>full(apps,n,control),"instalar_softwares"=>{let r=install(apps,n,stop);if cfg!(windows)&&!stop.load(Ordering::SeqCst){let b=task("atalhos",stop);r&&b}else{r}},"atualizar_sistema"=>{let r=update(stop,None);if cfg!(windows)&&!stop.load(Ordering::SeqCst){let b=task("atualizar_apps",stop);r&&b}else{r}},"desempenho_completo"=>{let x=task("desativar_servicos",stop);let y=task("aparencia",stop);x&&y},_=>task(a,stop)};
- if ok{progress(100,"Concluído");}else{say("Ação não concluída integralmente.");}ok
+ start_log();progress(0,"Iniciando");let ok=match a{"script_completo"=>full(apps,n,control),"instalar_softwares"=>{let r=install(apps,n,stop);if cfg!(windows)&&!stop.load(Ordering::SeqCst){let b=task("atalhos",stop);r&&b}else{r}},"atualizar_sistema"=>{let r=update(stop,None);if cfg!(windows)&&!stop.load(Ordering::SeqCst){let b=task("atualizar_apps",stop);r&&b}else{r}},"desempenho_completo"=>{let x=task("desativar_servicos",stop);let y=task("aparencia",stop);x&&y},_=>task(a,stop)};
+ if ok{progress(100,"Concluído");finish_sound();}else{say("Ação não concluída integralmente.");}ok
 }
 fn input(s:&str)->String{print!("{s}");let _=io::stdout().flush();let mut r=String::new();let _=io::stdin().read_line(&mut r);r.trim().to_owned()}
 fn main(){

@@ -7,3 +7,7 @@ target_link_libraries(AutoTEC-Cpp PRIVATE Qt6::Widgets)
 if(MSVC)
   target_compile_options(AutoTEC-Cpp PRIVATE /utf-8)
 endif()
+
+if(WIN32)
+  target_link_libraries(AutoTEC-Cpp PRIVATE shell32)
+endif()

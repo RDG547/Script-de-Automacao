@@ -4,6 +4,11 @@
 #include <QFileInfo>
 #include <iostream>
 #include <functional>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#endif
 
 static QString enginePath(){
 #ifdef Q_OS_WIN
@@ -77,6 +82,25 @@ public:
 int main(int argc,char** argv){
  QCoreApplication::setApplicationName("AutoTEC-Cpp");
  if(argc>1&&QString::fromLocal8Bit(argv[1])=="--version"){std::cout<<"5.0.0\n";return 0;}
+#ifdef Q_OS_WIN
+ if(!IsUserAnAdmin()){
+  wchar_t path[32768]={};GetModuleFileNameW(nullptr,path,32768);
+  const wchar_t* args=(argc>1&&QString::fromLocal8Bit(argv[1])=="--terminal")?L"--terminal":L"";
+  auto r=reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"runas",path,args,nullptr,SW_SHOWNORMAL));
+  return r>32?0:1;
+ }
+#endif
  if(argc>1&&QString::fromLocal8Bit(argv[1])=="--terminal"){QCoreApplication app(argc,argv);QProcess p;p.setProcessChannelMode(QProcess::ForwardedChannels);p.setInputChannelMode(QProcess::ForwardedInputChannel);p.start(enginePath(),{"--terminal"});if(!p.waitForStarted())return 1;p.waitForFinished(-1);return p.exitCode();}
- QApplication app(argc,argv);Dashboard d;d.show();return app.exec();
+ QApplication app(argc,argv);
+ QMessageBox chooser;chooser.setWindowTitle("AutoTEC Plus v5.0.0");chooser.setText("Escolha como deseja iniciar o sistema:");
+ auto gui=chooser.addButton("Interface Gráfica",QMessageBox::AcceptRole);auto terminal=chooser.addButton("Terminal / CMD",QMessageBox::ActionRole);chooser.addButton(QMessageBox::Cancel);chooser.exec();
+ if(chooser.clickedButton()==terminal){
+#ifdef Q_OS_WIN
+  return QProcess::startDetached("cmd.exe",{"/k",QDir::toNativeSeparators(enginePath()),"--terminal"})?0:1;
+#else
+  return QProcess::startDetached("x-terminal-emulator",{"-e",enginePath(),"--terminal"})?0:1;
+#endif
+ }
+ if(chooser.clickedButton()!=gui)return 0;
+ Dashboard d;d.show();return app.exec();
 }

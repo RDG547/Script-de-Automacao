@@ -9,8 +9,10 @@ Quatro edições: Python/Flet, C#/Avalonia, C++/Qt, Rust/Slint. As três ediçõ
 - Atalhos: deduplicação por executável conhecido, atalhos com argumentos preservados. Windows Update permanece habilitado.
 - Cancelamento e pulo: em ações completas, pulo interrompe o grupo/etapa atual e segue para a próxima etapa; em ações unitárias, pulo encerra a operação. Cancelar interrompe toda a ação.
 - Linux: gerenciador disponível; Office equivalente LibreOffice. Funções de licença/serviços/aparência do Windows não são suportadas no Linux.
-- Execute como administrador no Windows ou root no Linux. As novas interfaces não fazem elevação automática ainda. Linux Qt requer bibliotecas Qt6 instaladas.
+- As interfaces Windows solicitam elevação pela caixa de diálogo UAC; no Linux execute como root em uma sessão apropriada. Linux Qt requer bibliotecas Qt6 instaladas.
 - Os builds nativos são de desenvolvimento até validar visualmente em Windows/Linux, verificar instalações reais, atualizações, atalhos e aparência. Smoke tests não demonstram equivalência completa.
 - A release estável 5.0.0 não deve ser publicada antes de confirmar os quatro builds e a equivalência funcional. Não há benchmark real ainda.
 
 O workflow de release por tag chama o workflow nativo e verifica os oito pacotes (quatro linguagens × dois sistemas). Se algum build ou arquivo estiver ausente, a publicação não ocorre. Cada nova execução nas interfaces nativas exige uma seleção de modo.
+
+As interfaces apresentam seletor de modo de inicialização e o núcleo nativo salva logs em arquivo por execução. O som de conclusão no Windows utiliza o WAV original; no Linux é emitido o sinal sonoro do terminal.

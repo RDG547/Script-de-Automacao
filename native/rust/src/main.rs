@@ -3,8 +3,23 @@ use std::{io::{BufRead,Write},process::{Command,Stdio,ChildStdin},sync::{Arc,Mut
 slint::include_modules!();
 fn engine_command()->Command{let mut cmd=Command::new(engine());#[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}cmd}
 fn engine()->PathBuf{std::env::current_exe().unwrap().with_file_name(if cfg!(windows){"autotec-engine.exe"}else{"autotec-engine"})}
+#[cfg(windows)]
+fn elevate(terminal:bool)->bool{
+ use std::os::windows::ffi::OsStrExt;
+ #[link(name="shell32")]
+ extern "system" {fn IsUserAnAdmin()->i32;fn ShellExecuteW(hwnd:isize,op:*const u16,file:*const u16,params:*const u16,dir:*const u16,show:i32)->isize;}
+ unsafe{if IsUserAnAdmin()!=0{return true;}}
+ let path=std::env::current_exe().expect("executável");let path:Vec<u16>=path.as_os_str().encode_wide().chain(Some(0)).collect();
+ let op:Vec<u16>="runas".encode_utf16().chain(Some(0)).collect();
+ let params:Vec<u16>=(if terminal{"--terminal"}else{""}).encode_utf16().chain(Some(0)).collect();
+ let result=unsafe{ShellExecuteW(0,op.as_ptr(),path.as_ptr(),params.as_ptr(),std::ptr::null(),1)};
+ std::process::exit(if result>32{0}else{1});
+}
+#[cfg(not(windows))]
+fn elevate(_terminal:bool)->bool{true}
 fn main()->Result<(),slint::PlatformError>{
  let a:Vec<String>=std::env::args().collect();if a.iter().any(|x|x=="--version"){println!("5.0.0");return Ok(());}
+ let _=elevate(a.iter().any(|x|x=="--terminal"));
  if a.iter().any(|x|x=="--terminal"){let r=Command::new(engine()).arg("--terminal").status();std::process::exit(r.ok().and_then(|s|s.code()).unwrap_or(1));}
  let ui=Dashboard::new()?;let active=Arc::new(AtomicBool::new(false));let stdin:Arc<Mutex<Option<ChildStdin>>>=Arc::new(Mutex::new(None));
  let w=ui.as_weak();let running=active.clone();let input=stdin.clone();

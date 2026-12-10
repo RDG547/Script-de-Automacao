@@ -12,6 +12,14 @@ internal static class Program {
     internal static string Engine => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "autotec-engine.exe" : "autotec-engine");
     [STAThread] public static int Main(string[] args) {
         if(args.Contains("--version")) { Console.WriteLine("5.0.0"); return 0; }
+        if(OperatingSystem.IsWindows()) {
+            using var identity=System.Security.Principal.WindowsIdentity.GetCurrent();
+            var principal=new System.Security.Principal.WindowsPrincipal(identity);
+            if(!principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)) {
+                try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=true,Verb="runas",Arguments=args.Contains("--terminal")?"--terminal":""});return 0; }
+                catch(Exception e){Console.Error.WriteLine(e.Message);return 1;}
+            }
+        }
         if(args.Contains("--terminal")) {
             using var p = Process.Start(new ProcessStartInfo(Engine,"--terminal"){UseShellExecute=false});
             p?.WaitForExit(); return p?.ExitCode ?? 1;
@@ -22,7 +30,22 @@ internal static class Program {
 public sealed class App : Application {
     public override void Initialize() { RequestedThemeVariant=ThemeVariant.Dark; Styles.Add(new FluentTheme()); }
     public override void OnFrameworkInitializationCompleted() {
-        if(ApplicationLifetime is IClassicDesktopStyleApplicationLifetime d) d.MainWindow=new Dashboard();
+        if(ApplicationLifetime is IClassicDesktopStyleApplicationLifetime d) {
+            var launch=new Window{Title="AutoTEC Plus v5.0.0 — Modo de inicialização",Width=520,Height=340,CanResize=false,Background=Brush.Parse("#121324"),WindowStartupLocation=WindowStartupLocation.CenterScreen};
+            var panel=new StackPanel{Spacing=18,Margin=new Thickness(30),VerticalAlignment=VerticalAlignment.Center};
+            panel.Children.Add(new TextBlock{Text="AutoTEC Plus v5.0.0",FontSize=26,FontWeight=FontWeight.Bold,HorizontalAlignment=HorizontalAlignment.Center});
+            panel.Children.Add(new TextBlock{Text="Escolha como deseja iniciar o sistema:",HorizontalAlignment=HorizontalAlignment.Center});
+            var gui=new Button{Content="Interface Gráfica",HorizontalAlignment=HorizontalAlignment.Stretch};
+            var terminal=new Button{Content="Terminal / CMD",HorizontalAlignment=HorizontalAlignment.Stretch};
+            var message=new TextBlock{TextWrapping=TextWrapping.Wrap};
+            gui.Click+=(_,_)=>{var w=new Dashboard();d.MainWindow=w;w.Show();launch.Close();};
+            terminal.Click+=(_,_)=>{try {
+                if(OperatingSystem.IsWindows())Process.Start(new ProcessStartInfo(Program.Engine,"--terminal"){UseShellExecute=true});
+                else {var p=new ProcessStartInfo("x-terminal-emulator"){UseShellExecute=false};p.ArgumentList.Add("-e");p.ArgumentList.Add(Program.Engine);p.ArgumentList.Add("--terminal");Process.Start(p);}
+                launch.Close();
+            }catch(Exception ex){message.Text="Use o argumento --terminal. "+ex.Message;}};
+            panel.Children.Add(gui);panel.Children.Add(terminal);panel.Children.Add(message);launch.Content=panel;d.MainWindow=launch;
+        }
         base.OnFrameworkInitializationCompleted();
     }
 }
