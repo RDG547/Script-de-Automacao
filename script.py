@@ -92,6 +92,7 @@ from execucao import executar_paralelo
 
 # Instalações que podem compartilhar MSI ou gerenciadores ficam coordenadas.
 _trava_instalador = threading.RLock()
+_trava_exe = threading.RLock()
 _perfil_execucao = 'equilibrado'
 
 # Barra de progresso fixa na última linha + espelho para a interface gráfica
@@ -536,7 +537,7 @@ class AtivadorWindows:
                 return True
 
         logging.info("Windows não está ativado.")
-        print(f"{Fore.YELLOW}! Windows não está ativado. Iniciando processo de ativação...{Style.RESET_ALL}")
+        print(f"{Fore.YELLOW}! Windows não está ativado.{Style.RESET_ALL}")
         return False
 
     @staticmethod
@@ -649,7 +650,7 @@ CONFIGURACAO_DE_SOFTWARE = {
             rf'{_PF86}\Google\Chrome\Application\chrome.exe',
             rf'{_LOCALAPPDATA}\Google\Chrome\Application\chrome.exe',
         ],
-        'choco': ['googlechrome', '--params', '/NoDesktopShortcut', '--ignore-checksums'],
+        'choco': ['googlechrome', '--params', '/NoDesktopShortcut'],
         'winget': 'Google.Chrome',
         'download': ('https://dl.google.com/chrome/install/googlechromestandaloneenterprise64.msi', 'msi'),
     },
@@ -966,7 +967,7 @@ class InstaladorSoftware:
     @staticmethod
     def instalar(nome_do_software):
         # Verificação e downloads oficiais são concorrentes; instalação é protegida.
-        with _trava_instalador:
+        with _trava_instalador, _trava_exe:
             controle.checar()
             return InstaladorSoftware._instalar_serial(nome_do_software)
 
@@ -1075,7 +1076,7 @@ class InstaladorSoftware:
                         os.remove(caminho)
                     else:
                         vistos.add(alvo)
-                except (OSError, Exception) as exc:
+                except Exception as exc:
                     logging.debug(f"Não foi possível verificar {caminho}: {exc}")
         for nome in ordem_atalhos:
             caminho_atalho = os.path.join(caminho_area_trabalho, f"{nome}.lnk")
@@ -1086,6 +1087,17 @@ class InstaladorSoftware:
                 if caminho and os.path.normcase(os.path.realpath(caminho)) not in vistos:
                     criar_atalho(nome, caminho, caminho_area_trabalho)
                     vistos.add(os.path.normcase(os.path.realpath(caminho)))
+
+
+def verificar_assinatura_instalador(caminho):
+    """Não executar um download direto sem assinatura Authenticode válida."""
+    caminho_ps = caminho.replace("'", "''")
+    comando = f"(Get-AuthenticodeSignature -LiteralPath '{caminho_ps}').Status.ToString()"
+    res = rodar(COMANDO_POWERSHELL + [comando], capture_output=True, text=True, timeout=60)
+    ok = res.returncode == 0 and res.stdout.strip() == 'Valid'
+    if not ok:
+        logging.warning('Assinatura do instalador não confirmada; usando gerenciador de pacotes.')
+    return ok
 
 
 def instalar_softwares(lista=None):
@@ -1111,8 +1123,11 @@ def instalar_softwares(lista=None):
             url, tipo = config['download']
             with tempfile.TemporaryDirectory(prefix="autotec_instalador_") as pasta:
                 destino = os.path.join(pasta, "setup.msi" if tipo == "msi" else "setup.exe")
-                if baixar_arquivo(url, destino, nome):
-                    with _trava_instalador:
+                if baixar_arquivo(url, destino, nome) and verificar_assinatura_instalador(destino):
+                    # Somente o instalador EXE independente do Firefox é
+                    # elegível para sobreposição com o MSI oficial do Chrome.
+                    trava = _trava_exe if nome == 'Mozilla Firefox' and tipo.startswith('exe:') else _trava_instalador
+                    with trava:
                         controle.checar()
                         comando = (["msiexec.exe", "/i", destino, "/qn", "/norestart"]
                                    if tipo == "msi" else [destino] + tipo.split(":", 1)[1].split())
@@ -1201,6 +1216,7 @@ try {
         try { [void]$baixador.Download() } catch { Emitir 'IGNORADA' @('Download em lote: tentando individualmente') }
     }
     if ($env:AUTOTEC_UPDATE_GATE) {
+        Emitir 'FASE' @('aguardando')
         while (-not (Test-Path -LiteralPath $env:AUTOTEC_UPDATE_GATE)) { Start-Sleep -Seconds 1 }
     }
     foreach ($u in $lista) {
@@ -1683,6 +1699,12 @@ class ConfiguradorWindows:
                 mudar_fase("buscando")
                 print(f"{Fore.LIGHTBLUE_EX}» Procurando atualizações disponíveis (pode levar alguns minutos)...{Style.RESET_ALL}")
                 progresso.atualizar(fracao=None, detalhe="Procurando atualizações")
+            elif tipo == "FASE" and campos and campos[0] == "baixando":
+                mudar_fase('baixando')
+                progresso.atualizar(detalhe='Baixando atualizações em lote')
+            elif tipo == 'FASE' and campos and campos[0] == 'aguardando':
+                mudar_fase('aguardando')
+                progresso.atualizar(detalhe='Aguardando a conclusão dos instaladores')
             elif tipo == "IGNORADA":
                 logging.warning(f"Atualização ignorada (precisa de interação manual): {campos[0] if campos else ''}")
             elif tipo == "TOTAL":
@@ -1769,7 +1791,7 @@ class ConfiguradorWindows:
             print(f"{cor}Resumo do Windows Update: {est['instaladas']} de {total} instalada(s), {est['falhas']} com falha.{Style.RESET_ALL}")
         if est["reiniciar"]:
             print(f"{Fore.YELLOW}⚠ Reinicie o computador para concluir a instalação das atualizações.{Style.RESET_ALL}")
-        return est["falhas"] == 0 or est["instaladas"] > 0, est["reiniciar"]
+        return est["fim"] and est["falhas"] == 0, est["reiniciar"]
 
     @staticmethod
     def verificar_e_instalar_atualizacoes_windows_nativo():
@@ -2806,6 +2828,15 @@ def esperar_usuario():
     print(f"{Fore.LIGHTBLUE_EX}╚══════════════════════════════════════════════════════╝{Style.RESET_ALL}")
 
 
+def verificar_licenca_instalada():
+    if AtivadorWindows.verificar_ativacao_do_windows():
+        return True
+    logging.info('Solicitando ativação oficial da licença instalada no Windows.')
+    executar_comando([CAMINHO_CSCRIPT, '//Nologo', CAMINHO_SLMGR, '/ato'],
+                     'Não foi possível ativar a licença instalada')
+    return AtivadorWindows.verificar_ativacao_do_windows()
+
+
 def executar_script_completo():
     """
     Executa todas as etapas em sequência. Cada etapa pode ser pulada ([P] no
@@ -2839,7 +2870,7 @@ def executar_script_completo():
                     with open(gate, "w", encoding="utf-8"):
                         pass
             resultados = executar_paralelo({
-                "2. Verificação de licença do Windows": AtivadorWindows.verificar_ativacao_do_windows,
+                "2. Licença do Windows": verificar_licenca_instalada,
                 "3. Instalação de softwares": softwares,
                 "4. Windows Update (inclui opcionais e drivers)": lambda: ConfiguradorWindows.verificar_e_instalar_atualizacoes(gate, True),
             }, 3)

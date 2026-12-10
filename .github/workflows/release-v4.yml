@@ -3,7 +3,7 @@ name: Build AutoTEC Plus Python (EXE + AppImage)
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, autotec-5-python ]
     tags:
       - 'v*'
 

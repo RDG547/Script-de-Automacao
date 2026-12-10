@@ -81,7 +81,34 @@ estado = execucao.executar_acao("teste cancelar", acao_cancelar)
 verificar("cancelar ação", estado == "cancelado" and time.monotonic() - inicio < 30,
           f"{estado}, {time.monotonic() - inicio:.1f}s")
 
-# 4) Script do Windows Update: sintaxe válida no Windows PowerShell
+# 4) Concorrência sem modificar o sistema
+from perfis import PERFIS, limite, recomendado
+verificar("quatro perfis", set(PERFIS) == {"economico", "equilibrado", "turbo", "automatico"})
+verificar("limites de concorrência", [limite(x) for x in ("economico", "equilibrado", "turbo")] == [2, 3, 6])
+verificar("recomendação válida", recomendado() in PERFIS)
+
+barreira = threading.Barrier(2)
+resultado_paralelo = {}
+def tarefa_independente():
+    barreira.wait(timeout=5)
+    return True
+def acao_paralela():
+    with execucao.etapa("grupo"):
+        resultado_paralelo.update(execucao.executar_paralelo({"a": tarefa_independente, "b": tarefa_independente}, 2))
+estado = execucao.executar_acao("teste concorrência", acao_paralela)
+verificar("duas tarefas simultâneas", estado == "concluido" and resultado_paralelo == {"a": True, "b": True})
+
+def acao_cancelar_paralelo():
+    threading.Timer(2, execucao.controle.pedir_cancelar).start()
+    execucao.executar_paralelo({"a": lambda: execucao.rodar(cmd_longo), "b": lambda: execucao.rodar(cmd_longo)}, 2)
+inicio = time.monotonic()
+estado = execucao.executar_acao("teste cancelar grupo", acao_cancelar_paralelo)
+verificar("cancelar grupo paralelo", estado == "cancelado" and time.monotonic() - inicio < 30, estado)
+
+verificar("busca de opcionais e drivers", "BrowseOnly=1" in script.SCRIPT_WINDOWS_UPDATE and "Type='Driver'" in script.SCRIPT_WINDOWS_UPDATE)
+verificar("bloqueio de instalação WUA", "AUTOTEC_UPDATE_GATE" in script.SCRIPT_WINDOWS_UPDATE)
+
+# 5) Script do Windows Update: sintaxe válida no Windows PowerShell
 if IS_WINDOWS:
     caminho = os.path.join(tempfile.gettempdir(), "autotec_wu_ci.ps1")
     with open(caminho, "w", encoding="utf-8-sig") as f:
