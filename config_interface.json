@@ -1,7 +1,7 @@
 {
     "app_config": {
-        "title": "AutoTEC Plus v5.0.0 - Automação Multiplataforma",
-        "version": "5.0.0",
+        "title": "AutoTEC Plus v5.1.1 - Automação Multiplataforma",
+        "version": "5.1.1",
         "author": "AutoTEC Plus Team",
         "description": "Interface desktop nativa para automação Windows e Linux",
         "app_type": "desktop_native",

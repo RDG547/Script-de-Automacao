@@ -507,7 +507,7 @@ def main(page: ft.Page):
                 "concluido": "Tarefa finalizada.", "cancelado": "Tarefa cancelada.", "erro": "A tarefa terminou com erro.",
                 "aviso": "Tarefa finalizada com falhas em alguma etapa.",
             }.get(situacao, "")
-            prog_detalhe.value = "Veja os detalhes no console abaixo."
+            prog_detalhe.value = "Veja os detalhes no console."
             prog_tempos.value = f"Duração: {execucao.formatar_tempo(snap['tempo_total'])}"
             prog_tempos.color = TEXT_MUTED
         return True
@@ -553,8 +553,9 @@ def main(page: ft.Page):
         lista_console.controls.clear()
         page.update()
 
+    ALTURA_CONSOLE = 320
     console_container = ft.Container(content=lista_console, bgcolor=FUNDO_TERMINAL, border_radius=10,
-                                     border=ft.Border.all(1, "#2a304d"), height=250)
+                                     border=ft.Border.all(1, "#2a304d"), height=ALTURA_CONSOLE)
     btn_expandir = ft.IconButton(icon=Icons.OPEN_IN_FULL_ROUNDED, tooltip="Expandir/recolher o console",
                                  icon_color=TEXT_MUTED)
 
@@ -616,11 +617,61 @@ def main(page: ft.Page):
     # ------------------------------------------------------------------
     # Abas (todas as funções do menu do Terminal)
     # ------------------------------------------------------------------
+    def titulo_secao(texto, icone, cor=PRIMARY):
+        return ft.Row([ft.Icon(icone, color=cor, size=20),
+                       ft.Text(texto, size=16, weight=ft.FontWeight.W_600, color="#ffffff")], spacing=8)
+
+    def cards_ativacao():
+        """Cartões de ativação (Windows e Office), usados no Dashboard e na aba Ativação."""
+        servidores_win = config.get("activation_servers", {}).get("windows", ["kms8.msguides.com"])
+        servidores_off = config.get("activation_servers", {}).get("office", ["kms8.msguides.com"])
+
+        dd_win = ft.Dropdown(
+            label="Servidor KMS (Windows)",
+            value=estado["kms_windows"],
+            options=[ft.dropdown.Option(s) for s in servidores_win],
+            border_color="#3a4166",
+            focused_border_color=PRIMARY,
+            expand=True,
+            on_select=lambda e: estado.update({"kms_windows": e.control.value}),
+        )
+        dd_off = ft.Dropdown(
+            label="Servidor KMS (Office)",
+            value=estado["kms_office"],
+            options=[ft.dropdown.Option(s) for s in servidores_off],
+            border_color="#3a4166",
+            focused_border_color=SECONDARY,
+            expand=True,
+            on_select=lambda e: estado.update({"kms_office": e.control.value}),
+        )
+        return ft.Row(
+            [
+                card(ft.Column([
+                    ft.Row([ft.Icon(Icons.WINDOW, color=PRIMARY, size=26), ft.Text("Windows", size=18, weight=ft.FontWeight.BOLD)]),
+                    ft.Text("Tenta múltiplos servidores KMS e, se necessário, aplica Massgrave (MAS: HWID / KMS38 / OnlineKMS).", size=12, color=TEXT_MUTED),
+                    ft.Row([dd_win]),
+                    ft.Button("Verificar e Ativar Windows", icon=Icons.CHECK_CIRCLE, bgcolor=PRIMARY, color="#0b1020",
+                              on_click=lambda _: iniciar_acao("ativar_windows")),
+                ], spacing=14), expand=True, padding=20),
+                card(ft.Column([
+                    ft.Row([ft.Icon(Icons.ARTICLE, color=WARNING, size=26), ft.Text("Microsoft Office", size=18, weight=ft.FontWeight.BOLD)]),
+                    ft.Text("Tenta ativação via ospp.vbs + KMS e, em caso de falha, aciona Massgrave (MAS: Ohook / OnlineKMS).", size=12, color=TEXT_MUTED),
+                    ft.Row([dd_off]),
+                    ft.Button("Ativar Pacote Office", icon=Icons.CHECK_CIRCLE, bgcolor=WARNING, color="#0b1020",
+                              on_click=lambda _: iniciar_acao("ativar_office")),
+                ], spacing=14), expand=True, padding=20),
+            ],
+            spacing=16,
+            vertical_alignment=ft.CrossAxisAlignment.START,
+        )
+
     def view_dashboard():
         so_nome = f"{platform.system()} {platform.release()}"
         admin_ok = backend.verificar_admin() if backend and hasattr(backend, "verificar_admin") else False
         badge_cor = SUCCESS if admin_ok else WARNING
         badge_txt = "Administrador / Root" if admin_ok else "Usuário Padrão"
+        # A rolagem é da área inteira (Painel de Controle, Ações Rápidas, Ativação
+        # e o Console logo abaixo): quem não couber na tela fica mais para baixo.
         return ft.Column(
             [
                 ft.Row(
@@ -644,7 +695,7 @@ def main(page: ft.Page):
                     ],
                     spacing=16,
                 ),
-                ft.Text("Ativação do Windows e Console", size=18, weight=ft.FontWeight.W_600), ft.Row([botao_acao("Ativar Windows", Icons.VPN_KEY_ROUNDED, "ativar_windows", expandir=True), botao_acao("Ativar Office", Icons.WORK_ROUNDED, "ativar_office", expandir=True), ft.Button("Console (logo abaixo, nesta mesma tela)", on_click=lambda _: alternar_console(), expand=True)], spacing=12), ft.Text("Ações Rápidas", size=16, weight=ft.FontWeight.W_600, color="#ffffff"),
+                titulo_secao("Ações Rápidas", Icons.BOLT_ROUNDED),
                 ft.Row(
                     [
                         botao_acao("Executar Script Completo", Icons.PLAY_ARROW_ROUNDED, "script_completo", principal=True),
@@ -658,57 +709,19 @@ def main(page: ft.Page):
                     wrap=True,
                     run_spacing=12,
                 ),
+                titulo_secao("Ativação do Windows e Office", Icons.VERIFIED_USER_ROUNDED),
+                cards_ativacao(),
             ],
             spacing=16,
-            scroll=ft.ScrollMode.AUTO,
         )
 
     def view_ativacao():
-        servidores_win = config.get("activation_servers", {}).get("windows", ["kms8.msguides.com"])
-        servidores_off = config.get("activation_servers", {}).get("office", ["kms8.msguides.com"])
-
-        dd_win = ft.Dropdown(
-            label="Servidor KMS (Windows)",
-            value=estado["kms_windows"],
-            options=[ft.dropdown.Option(s) for s in servidores_win],
-            border_color="#3a4166",
-            focused_border_color=PRIMARY,
-            on_select=lambda e: estado.update({"kms_windows": e.control.value}),
-        )
-        dd_off = ft.Dropdown(
-            label="Servidor KMS (Office)",
-            value=estado["kms_office"],
-            options=[ft.dropdown.Option(s) for s in servidores_off],
-            border_color="#3a4166",
-            focused_border_color=SECONDARY,
-            on_select=lambda e: estado.update({"kms_office": e.control.value}),
-        )
-
         return ft.Column(
             [
                 cabecalho("Ativação de Licenças", "Gerencie a ativação do Windows e do pacote Microsoft Office."),
-                ft.Row(
-                    [
-                        card(ft.Column([
-                            ft.Row([ft.Icon(Icons.WINDOW, color=PRIMARY, size=26), ft.Text("Windows", size=18, weight=ft.FontWeight.BOLD)]),
-                            ft.Text("Tenta múltiplos servidores KMS e, se necessário, aplica Massgrave (MAS: HWID / KMS38 / OnlineKMS).", size=12, color=TEXT_MUTED),
-                            dd_win,
-                            ft.Button("Verificar e Ativar Windows", icon=Icons.CHECK_CIRCLE, bgcolor=PRIMARY, color="#0b1020",
-                                      on_click=lambda _: iniciar_acao("ativar_windows")),
-                        ], spacing=14), expand=True, padding=20),
-                        card(ft.Column([
-                            ft.Row([ft.Icon(Icons.ARTICLE, color=WARNING, size=26), ft.Text("Microsoft Office", size=18, weight=ft.FontWeight.BOLD)]),
-                            ft.Text("Tenta ativação via ospp.vbs + KMS e, em caso de falha, aciona Massgrave (MAS: Ohook / OnlineKMS).", size=12, color=TEXT_MUTED),
-                            dd_off,
-                            ft.Button("Ativar Pacote Office", icon=Icons.CHECK_CIRCLE, bgcolor=WARNING, color="#0b1020",
-                                      on_click=lambda _: iniciar_acao("ativar_office")),
-                        ], spacing=14), expand=True, padding=20),
-                    ],
-                    spacing=16,
-                ),
+                cards_ativacao(),
             ],
             spacing=16,
-            scroll=ft.ScrollMode.AUTO,
         )
 
     def view_softwares():
@@ -782,7 +795,6 @@ def main(page: ft.Page):
                 ),
             ],
             spacing=16,
-            scroll=ft.ScrollMode.AUTO,
         )
 
     def view_atualizar():
@@ -804,7 +816,6 @@ def main(page: ft.Page):
                 ], spacing=14), padding=22),
             ],
             spacing=16,
-            scroll=ft.ScrollMode.AUTO,
         )
 
     def view_desempenho():
@@ -832,13 +843,17 @@ def main(page: ft.Page):
                 ),
             ],
             spacing=16,
-            scroll=ft.ScrollMode.AUTO,
         )
 
     # ------------------------------------------------------------------
     # Navegação
     # ------------------------------------------------------------------
-    conteudo_principal = ft.Container(content=view_dashboard(), expand=True)
+    conteudo_principal = ft.Container(content=view_dashboard())
+    # Uma única área com rolagem: a aba atual e, logo abaixo, o Console. No
+    # Dashboard isso deixa Painel de Controle, Ações Rápidas, Ativação e Console
+    # na mesma parte da tela (o que não couber fica mais para baixo, na rolagem).
+    area_rolagem = ft.Column([conteudo_principal, painel_console], spacing=16,
+                             scroll=ft.ScrollMode.AUTO, expand=True)
     botoes_menu = {}
     mapa_views = {
         "dashboard": view_dashboard,
@@ -848,33 +863,47 @@ def main(page: ft.Page):
         "desempenho": view_desempenho,
     }
 
+    async def _rolar_para_o_topo():
+        try:
+            await area_rolagem.scroll_to(offset=0, duration=200)
+        except Exception:
+            pass
+
     def navegar(chave: str):
+        mudou_de_aba = estado["aba_atual"] != chave
         estado["aba_atual"] = chave
         conteudo_principal.content = mapa_views[chave]()
         for k, btn_container in botoes_menu.items():
             ativo = k == chave
             btn_container.bgcolor = "#242a47" if ativo else None
             btn_container.border = ft.Border.only(left=ft.BorderSide(3, PRIMARY)) if ativo else None
+            icones_menu[k].color = PRIMARY if ativo else TEXT_MUTED
         if estado["console_expandido"]:
             alternar_console()
         page.update()
+        if mudou_de_aba:
+            page.run_task(_rolar_para_o_topo)
 
     def alternar_console(_=None):
         estado["console_expandido"] = not estado["console_expandido"]
         expandido = estado["console_expandido"]
         conteudo_principal.visible = not expandido
+        area_rolagem.scroll = None if expandido else ft.ScrollMode.AUTO
         painel_console.expand = expandido
-        console_container.height = None if expandido else 250
+        console_container.height = None if expandido else ALTURA_CONSOLE
         console_container.expand = expandido
         btn_expandir.icon = Icons.CLOSE_FULLSCREEN_ROUNDED if expandido else Icons.OPEN_IN_FULL_ROUNDED
         page.update()
 
     btn_expandir.on_click = alternar_console
 
+    icones_menu = {}
+
     def criar_item_menu(chave: str, rotulo: str, icone):
         ativo = estado["aba_atual"] == chave
+        icones_menu[chave] = ft.Icon(icone, color=PRIMARY if ativo else TEXT_MUTED, size=20)
         c = ft.Container(
-            content=ft.Row([ft.Icon(icone, color=PRIMARY if ativo else TEXT_MUTED, size=20),
+            content=ft.Row([icones_menu[chave],
                             ft.Text(rotulo, size=14, color="#ffffff", weight=ft.FontWeight.W_500)], spacing=12),
             padding=ft.Padding.symmetric(horizontal=16, vertical=12),
             border_radius=10,
@@ -918,7 +947,7 @@ def main(page: ft.Page):
             [
                 sidebar,
                 ft.Container(
-                    content=ft.Column([conteudo_principal, painel_progresso, painel_console], spacing=12, expand=True),
+                    content=ft.Column([area_rolagem, painel_progresso], spacing=12, expand=True),
                     expand=True,
                     padding=20,
                 ),

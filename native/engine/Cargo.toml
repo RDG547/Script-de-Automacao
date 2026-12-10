@@ -1,12 +1,16 @@
 [package]
 name = "autotec-engine"
-version = "5.0.1"
+version = "5.1.1"
 edition = "2021"
 
 [dependencies]
 sysinfo = "=0.33.1"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
-
-
-
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

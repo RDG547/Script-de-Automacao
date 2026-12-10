@@ -1,3 +1,12 @@
+# AutoTEC Plus 5.1.1 — mesmas telas e o mesmo terminal em todas as linguagens
+
+- **Terminal idêntico ao Python** nas versões C#, C++ e Rust: o motor nativo (Rust) agora desenha o mesmo banner, menus, submenus, molduras, cores, ícones (✓ ⚠ ✗ » ■ ♪), escolha do modo de execução, seções `[1/7]`, log `HH:MM:SS - mensagem` e a barra de progresso fixa na última linha com `[P] pular  [ESC] cancelar`. O texto dos menus é byte a byte igual ao do `script.py`.
+- **Interfaces C#, C++ e Rust no visual da versão Python/Flet**: mesma paleta, barra lateral com ícones e item selecionado em destaque, cartões de métricas em tempo real (1 leitura por segundo, barras animadas), botões arredondados com animação de hover, painel de progresso com barra animada e "trabalhando", console colorido igual ao do terminal, diálogo do modo de execução e notificações. Os ícones vêm de `recursos/fontes/AutoTEC-Icons.ttf` (subconjunto das Material Icons usadas pelo Flet).
+- **Dashboard (todas as versões)**: Painel de Controle, Ações Rápidas, Ativação do Windows e Office e o Console ficam na mesma área com rolagem.
+- **Python**: corrigido o erro que impedia a interface de abrir (`botao_acao() got an unexpected keyword argument 'expandir'`).
+- **C++**: o modo `--terminal` funciona sem tela gráfica (SSH/TTY) e repassa teclado e saída para o motor.
+- No Linux, as ações exclusivas do Windows mostram o mesmo aviso da versão Python nas três interfaces nativas.
+
 # AutoTEC Plus 5.0.1 — arquivo único por linguagem
 
 Quatro edições: Python/Flet, C#/Avalonia, C++/Qt, Rust/Slint. As três edições nativas usam o mesmo executável autotec-engine escrito em Rust, com adaptadores PowerShell/Bash para operações do SO. Não dependem de Python; não são três reescritas independentes do motor. Na 5.0.1 cada download é um único arquivo — .exe compilado no Windows e .AppImage no Linux, sem .zip — com o mesmo nome e ícone da versão Python, mudando só o sufixo final do nome do arquivo para identificar a linguagem; o motor vai embutido no executável.

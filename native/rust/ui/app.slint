@@ -1,0 +1,898 @@
+// AutoTEC Plus v5.1.1 — interface Rust (Slint), no mesmo visual da versão
+// Python/Flet: mesmas cores, ícones (Material Icons), botões arredondados,
+// cartões, barras animadas, console colorido e painel de progresso.
+
+import { ScrollView, ListView } from "std-widgets.slint";
+import "../../../recursos/fontes/AutoTEC-Icons.ttf";
+
+export global Tema {
+    out property <color> fundo: #1a1a2e;
+    out property <color> superficie: #2d3436;
+    out property <color> cartao: #252941;
+    out property <color> primaria: #00d2ff;
+    out property <color> secundaria: #4ecdc4;
+    out property <color> sucesso: #2ecc71;
+    out property <color> aviso: #ffa726;
+    out property <color> erro: #ff6b6b;
+    out property <color> muted: #9aa0b4;
+    out property <color> borda: #2f3554;
+    out property <color> texto-escuro: #0b1020;
+    out property <color> contorno-texto: #a0cafd;
+    out property <color> contorno-borda: #8e9099;
+    out property <color> menu-ativo: #242a47;
+    out property <color> trilho: #141626;
+    out property <color> console-fundo: #0c0c0c;
+    out property <color> console-borda: #2a304d;
+    in-out property <string> fonte-console: "Consolas";
+}
+
+// Códigos dos ícones na fonte "AutoTEC Icons" (Material Icons)
+export global Ic {
+    out property <string> shield: "\u{e9e0}";
+    out property <string> dashboard: "\u{e871}";
+    out property <string> terminal: "\u{eb8e}";
+    out property <string> build-circle: "\u{ef48}";
+    out property <string> verified-user: "\u{e8e8}";
+    out property <string> apps: "\u{e5c3}";
+    out property <string> system-update: "\u{e8d7}";
+    out property <string> speed: "\u{e9e4}";
+    out property <string> memory: "\u{e322}";
+    out property <string> storage: "\u{e1db}";
+    out property <string> disc-full: "\u{e610}";
+    out property <string> play: "\u{e037}";
+    out property <string> description: "\u{e873}";
+    out property <string> bolt: "\u{ea0b}";
+    out property <string> window: "\u{f088}";
+    out property <string> article: "\u{ef42}";
+    out property <string> check-circle: "\u{e86c}";
+    out property <string> download: "\u{f090}";
+    out property <string> download-offline: "\u{f000}";
+    out property <string> rocket: "\u{eb9b}";
+    out property <string> services: "\u{f10c}";
+    out property <string> palette: "\u{e40a}";
+    out property <string> autorenew: "\u{e863}";
+    out property <string> skip-next: "\u{e044}";
+    out property <string> stop: "\u{e047}";
+    out property <string> delete: "\u{e92e}";
+    out property <string> open-full: "\u{f1ce}";
+    out property <string> close-full: "\u{f1cf}";
+    out property <string> check: "\u{e5ca}";
+    out property <string> check-box: "\u{e834}";
+    out property <string> check-box-vazio: "\u{e835}";
+    out property <string> eco: "\u{ea35}";
+    out property <string> balance: "\u{eaf6}";
+    out property <string> fire: "\u{ef55}";
+    out property <string> auto-mode: "\u{ec20}";
+    out property <string> tune: "\u{e429}";
+    out property <string> info: "\u{e88e}";
+    out property <string> warning: "\u{e002}";
+}
+
+export struct Trecho { texto: string, cor: color, coluna: int }
+export struct Linha { trechos: [Trecho] }
+export struct Programa { id: string, nome: string, descricao: string, instalado: bool, marcado: bool }
+
+component Icone inherits Text {
+    font-family: "AutoTEC Icons";
+    font-size: 20px;
+    vertical-alignment: center;
+    horizontal-alignment: center;
+}
+
+// Botão "pílula" preenchido (ft.Button do Flet)
+component BotaoCheio inherits Rectangle {
+    in property <string> texto;
+    in property <string> icone;
+    in property <color> cor: Tema.primaria;
+    in property <color> cor-texto: Tema.texto-escuro;
+    in property <length> altura: 46px;
+    in property <bool> ativo: true;
+    callback clicked;
+    min-height: altura;
+    max-height: altura;
+    border-radius: self.height / 2;
+    background: !ativo ? cor.with-alpha(0.4) : ta.pressed ? cor.darker(25%) : ta.has-hover ? cor.brighter(12%) : cor;
+    animate background { duration: 150ms; }
+    drop-shadow-blur: ta.has-hover ? 6px : 3px;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: #00000070;
+    animate drop-shadow-blur { duration: 150ms; }
+    HorizontalLayout {
+        padding-left: icone == "" ? 24px : 16px;
+        padding-right: 24px;
+        spacing: 8px;
+        alignment: center;
+        if icone != "": Icone { text: icone; color: cor-texto; font-size: 18px; }
+        Text { text: texto; color: cor-texto; font-size: 14px; font-weight: 500; vertical-alignment: center; }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { if ativo { root.clicked(); } }
+    }
+}
+
+// Botão "pílula" com contorno (ft.OutlinedButton do Flet)
+component BotaoContorno inherits Rectangle {
+    in property <string> texto;
+    in property <string> icone;
+    in property <length> altura: 46px;
+    in property <color> cor-texto: Tema.contorno-texto;
+    callback clicked;
+    min-height: altura;
+    max-height: altura;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: ta.has-hover ? Tema.contorno-texto.with-alpha(0.8) : Tema.contorno-borda;
+    background: ta.pressed ? cor-texto.with-alpha(0.18) : ta.has-hover ? cor-texto.with-alpha(0.08) : transparent;
+    animate background, border-color { duration: 150ms; }
+    HorizontalLayout {
+        padding-left: icone == "" ? 24px : 16px;
+        padding-right: 24px;
+        spacing: 8px;
+        alignment: center;
+        if icone != "": Icone { text: icone; color: cor-texto; font-size: 18px; }
+        Text { text: texto; color: cor-texto; font-size: 14px; font-weight: 500; vertical-alignment: center; }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component BotaoIcone inherits Rectangle {
+    in property <string> icone;
+    in property <color> cor: Tema.muted;
+    callback clicked;
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: ta.pressed ? #ffffff30 : ta.has-hover ? #ffffff14 : transparent;
+    animate background { duration: 150ms; }
+    Icone { text: icone; color: cor; font-size: 22px; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Cartao inherits Rectangle {
+    background: Tema.cartao;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Tema.borda;
+}
+
+// Barra de progresso com animação (valor < 0 = "trabalhando", sem porcentagem)
+component Barra inherits Rectangle {
+    in property <float> valor: 0;
+    in property <color> cor: Tema.primaria;
+    in property <length> raio: 0px;
+    height: 8px;
+    background: Tema.trilho;
+    border-radius: raio;
+    clip: true;
+    if valor >= 0: Rectangle {
+        x: 0;
+        y: 0;
+        height: parent.height;
+        width: parent.width * clamp(valor, 0, 1);
+        background: cor;
+        border-radius: raio;
+        animate width { duration: 400ms; easing: ease-out; }
+    }
+    if valor < 0: Rectangle {
+        property <float> fase: mod(animation-tick() / 1ms, 1600) / 1600;
+        y: 0;
+        height: parent.height;
+        width: parent.width * 0.35;
+        x: (parent.width * 1.35) * fase - self.width;
+        background: cor;
+        border-radius: raio;
+    }
+}
+
+component CartaoMetrica inherits Cartao {
+    in property <string> titulo;
+    in property <string> icone;
+    in property <color> cor;
+    in property <float> valor;
+    in property <string> sub;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Icone { text: icone; color: cor; font-size: 22px; }
+            Text { text: titulo; color: white; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+        }
+        Text { text: round(valor) + "%"; color: cor; font-size: 26px; font-weight: 700; }
+        Text { text: sub; color: Tema.muted; font-size: 11px; }
+        Barra { valor: valor / 100; cor: cor; }
+    }
+}
+
+component ItemMenu inherits Rectangle {
+    in property <string> texto;
+    in property <string> icone;
+    in property <bool> ativo;
+    callback clicked;
+    height: 46px;
+    border-radius: 10px;
+    background: ativo ? Tema.menu-ativo : ta.pressed ? #ffffff1c : ta.has-hover ? #ffffff0d : transparent;
+    animate background { duration: 180ms; }
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: ativo ? 3px : 0px;
+        height: parent.height;
+        background: Tema.primaria;
+        animate width { duration: 180ms; }
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        Icone { text: icone; color: ativo ? Tema.primaria : Tema.muted; font-size: 20px; animate color { duration: 180ms; } }
+        Text { text: texto; color: white; font-size: 14px; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> texto;
+    in property <color> cor;
+    border-radius: 10px;
+    background: cor;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 3px;
+        padding-bottom: 3px;
+        Text { text: texto; color: Tema.texto-escuro; font-size: 11px; font-weight: 600; }
+    }
+}
+
+component Cabecalho inherits VerticalLayout {
+    in property <string> titulo;
+    in property <string> subtitulo;
+    spacing: 2px;
+    alignment: start;
+    Text { text: titulo; color: white; font-size: 24px; font-weight: 700; }
+    Text { text: subtitulo; color: Tema.muted; font-size: 13px; wrap: word-wrap; }
+}
+
+component TituloSecao inherits HorizontalLayout {
+    in property <string> texto;
+    in property <string> icone;
+    spacing: 8px;
+    alignment: start;
+    Icone { text: icone; color: Tema.primaria; font-size: 20px; }
+    Text { text: texto; color: white; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+}
+
+component CartaoAtivacao inherits Cartao {
+    in property <string> titulo;
+    in property <string> icone;
+    in property <color> cor;
+    in property <string> descricao;
+    in property <string> botao;
+    callback clicked;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Icone { text: icone; color: cor; font-size: 26px; }
+            Text { text: titulo; color: white; font-size: 18px; font-weight: 700; vertical-alignment: center; }
+        }
+        Text { text: descricao; color: Tema.muted; font-size: 12px; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: start;
+            BotaoCheio { texto: botao; icone: Ic.check-circle; cor: cor; altura: 40px; clicked => { root.clicked(); } }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Janela de escolha do modo de inicialização (igual ao modal do Python)
+// ---------------------------------------------------------------------------
+
+export component Launcher inherits Window {
+    in property <string> versao: "5.1.1";
+    in property <bool> admin: true;
+    callback interface-grafica();
+    callback terminal();
+    title: "AutoTEC Plus v" + versao + " - Modo de Inicialização";
+    icon: @image-url("../../../recursos/app_icon.png");
+    width: 520px;
+    height: 340px;
+    background: #121324;
+    property <bool> mostrado: false;
+    init => { mostrado = true; }
+    Rectangle {
+        width: 450px;
+        height: card.preferred-height;
+        opacity: mostrado ? 1 : 0;
+        y: (parent.height - self.height) / 2 + (mostrado ? 0px : 12px);
+        animate opacity, y { duration: 350ms; easing: ease-out; }
+        background: #1e2139;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: #2f3554;
+        card := VerticalLayout {
+            padding: 28px;
+            spacing: 10px;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                Icone { text: Ic.shield; color: admin ? Tema.sucesso : Tema.aviso; font-size: 22px; }
+                Text {
+                    text: admin ? "Executando como Administrador" : "Executando sem privilégios de administrador";
+                    color: admin ? Tema.sucesso : Tema.aviso;
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+            Text { text: "AutoTEC Plus v" + versao; color: white; font-size: 26px; font-weight: 700; horizontal-alignment: center; }
+            Text { text: "Escolha como deseja iniciar o sistema:"; color: Tema.muted; font-size: 13px; horizontal-alignment: center; }
+            Rectangle { height: 8px; }
+            HorizontalLayout {
+                spacing: 12px;
+                BotaoCheio { texto: "Interface Gráfica"; icone: Ic.dashboard; altura: 48px; horizontal-stretch: 1; clicked => { root.interface-grafica(); } }
+                BotaoContorno { texto: "Terminal / CMD"; icone: Ic.terminal; altura: 48px; horizontal-stretch: 1; clicked => { root.terminal(); } }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Janela principal
+// ---------------------------------------------------------------------------
+
+export component Dashboard inherits Window {
+    in property <string> versao: "5.1.1";
+    in property <bool> admin;
+    in property <string> so-nome: "Windows";
+    in property <bool> windows: true;
+    in property <int> nucleos: 1;
+    in property <string> recomendado: "equilibrado";
+    in property <float> cpu;
+    in property <float> ram;
+    in property <string> ram-txt: "Calculando...";
+    in property <float> disco;
+    in property <string> disco-txt: "Calculando...";
+    in-out property <[Programa]> programas;
+    in property <[Linha]> console;
+    in-out property <length> console-y;
+    out property <length> console-visivel: lista.visible-height;
+    in property <bool> ocupado;
+    // Painel de progresso
+    in property <bool> prog-visivel;
+    in property <string> prog-titulo;
+    in property <string> prog-estado: "executando";
+    in property <float> prog-pct: -1;
+    in property <string> prog-caminho;
+    in property <string> prog-detalhe;
+    in property <string> prog-tempos;
+    in property <bool> prog-tempos-aviso;
+    // Diálogo do modo de execução
+    in-out property <bool> dialogo-perfil;
+    // Notificação (SnackBar)
+    in property <bool> aviso-visivel;
+    in property <string> aviso-texto;
+    in property <color> aviso-cor: Tema.primaria;
+
+    callback acao(string);
+    callback instalar(string);
+    callback escolher-perfil(string);
+    callback pular();
+    callback cancelar();
+    callback limpar-console();
+    callback alternar-programa(int);
+    callback marcar-todos(bool);
+
+    in-out property <int> pagina: 0;
+    property <bool> console-expandido: false;
+    medidor := Text {
+        text: "MMMMMMMMMMMMMMMMMMMM";
+        font-family: Tema.fonte-console;
+        font-size: 13px;
+        visible: false;
+    }
+    property <length> largura-caractere: medidor.preferred-width / 20;
+
+    title: "AutoTEC Plus v" + versao + " - Automação Multiplataforma";
+    icon: @image-url("../../../recursos/app_icon.png");
+    preferred-width: 1200px;
+    preferred-height: 820px;
+    min-width: 900px;
+    min-height: 620px;
+    background: Tema.fundo;
+    default-font-size: 14px;
+
+    HorizontalLayout {
+        // ------------------------------ barra lateral
+        Rectangle {
+            width: 235px;
+            background: Tema.superficie;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 6px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 16px;
+                    padding-bottom: 20px;
+                    spacing: 10px;
+                    alignment: start;
+                    Icone { text: Ic.build-circle; color: Tema.primaria; font-size: 32px; }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "AutoTEC Plus"; color: white; font-size: 17px; font-weight: 700; }
+                        Text { text: "v" + versao; color: Tema.secundaria; font-size: 11px; }
+                    }
+                }
+                ItemMenu { texto: "Dashboard"; icone: Ic.dashboard; ativo: pagina == 0; clicked => { pagina = 0; console-expandido = false; area.viewport-y = 0; } }
+                ItemMenu { texto: "Ativação"; icone: Ic.verified-user; ativo: pagina == 1; clicked => { pagina = 1; console-expandido = false; area.viewport-y = 0; } }
+                ItemMenu { texto: "Softwares"; icone: Ic.apps; ativo: pagina == 2; clicked => { pagina = 2; console-expandido = false; area.viewport-y = 0; } }
+                ItemMenu { texto: "Atualizar Sistema"; icone: Ic.system-update; ativo: pagina == 3; clicked => { pagina = 3; console-expandido = false; area.viewport-y = 0; } }
+                ItemMenu { texto: "Desempenho"; icone: Ic.speed; ativo: pagina == 4; clicked => { pagina = 4; console-expandido = false; area.viewport-y = 0; } }
+                Rectangle { vertical-stretch: 1; }
+                Rectangle { height: 1px; background: #2a304d; }
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+                    if ocupado: Rectangle {
+                        property <float> pulso: (sin(animation-tick() / 1ms * 0.36deg) + 1) / 2;
+                        width: 8px;
+                        height: 8px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        background: Tema.primaria.with-alpha(0.35 + 0.65 * pulso);
+                    }
+                    Text { text: ocupado ? "Executando tarefa..." : "Sistema pronto"; color: Tema.muted; font-size: 12px; vertical-alignment: center; }
+                }
+            }
+        }
+
+        // ------------------------------ conteúdo
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            area := ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 16px;
+                    padding-right: 12px;
+                    alignment: start;
+
+                    // ---------- Dashboard
+                    if pagina == 0 && !console-expandido: VerticalLayout {
+                        spacing: 16px;
+                        alignment: start;
+                        HorizontalLayout {
+                            Cabecalho {
+                                titulo: "Painel de Controle";
+                                subtitulo: "Monitoramento em tempo real • " + so-nome;
+                                horizontal-stretch: 1;
+                            }
+                            VerticalLayout {
+                                alignment: start;
+                                Rectangle {
+                                    border-radius: 20px;
+                                    border-width: 1px;
+                                    border-color: admin ? Tema.sucesso : Tema.aviso;
+                                    background: #1c2036;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        padding-top: 6px;
+                                        padding-bottom: 6px;
+                                        spacing: 6px;
+                                        Icone { text: Ic.shield; color: admin ? Tema.sucesso : Tema.aviso; font-size: 16px; }
+                                        Text { text: admin ? "Administrador / Root" : "Usuário Padrão"; color: admin ? Tema.sucesso : Tema.aviso; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 16px;
+                            CartaoMetrica { titulo: "Uso de CPU"; icone: Ic.memory; cor: Tema.primaria; valor: cpu; sub: nucleos + " núcleos lógicos"; }
+                            CartaoMetrica { titulo: "Memória RAM"; icone: Ic.storage; cor: Tema.secundaria; valor: ram; sub: ram-txt; }
+                            CartaoMetrica { titulo: "Armazenamento"; icone: Ic.disc-full; cor: Tema.aviso; valor: disco; sub: disco-txt; }
+                        }
+                        TituloSecao { texto: "Ações Rápidas"; icone: Ic.bolt; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            alignment: start;
+                            BotaoCheio { texto: "Executar Script Completo"; icone: Ic.play; clicked => { root.acao("script_completo"); } }
+                            BotaoCheio { texto: "Atualizar Sistema"; icone: Ic.system-update; cor: Tema.secundaria; clicked => { root.acao("atualizar_sistema"); } }
+                            BotaoContorno { texto: "Instalar Softwares"; icone: Ic.apps; clicked => { pagina = 2; area.viewport-y = 0; } }
+                            BotaoContorno { texto: "Ativar Windows"; icone: Ic.verified-user; clicked => { root.acao("ativar_windows"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            alignment: start;
+                            BotaoContorno { texto: "Ativar Office"; icone: Ic.description; clicked => { root.acao("ativar_office"); } }
+                            BotaoContorno { texto: "Otimizar Desempenho"; icone: Ic.speed; clicked => { root.acao("desempenho_completo"); } }
+                        }
+                        TituloSecao { texto: "Ativação do Windows e Office"; icone: Ic.verified-user; }
+                        HorizontalLayout {
+                            spacing: 16px;
+                            CartaoAtivacao {
+                                titulo: "Windows";
+                                icone: Ic.window;
+                                cor: Tema.primaria;
+                                descricao: "Ativação oficial da licença já instalada no computador (slmgr /ato), com verificação do status antes e depois.";
+                                botao: "Verificar e Ativar Windows";
+                                clicked => { root.acao("ativar_windows"); }
+                            }
+                            CartaoAtivacao {
+                                titulo: "Microsoft Office";
+                                icone: Ic.article;
+                                cor: Tema.aviso;
+                                descricao: "Ativação do Office instalado pela ferramenta oficial ospp.vbs (/act), confirmando a licença com /dstatus.";
+                                botao: "Ativar Pacote Office";
+                                clicked => { root.acao("ativar_office"); }
+                            }
+                        }
+                    }
+
+                    // ---------- Ativação
+                    if pagina == 1 && !console-expandido: VerticalLayout {
+                        spacing: 16px;
+                        alignment: start;
+                        Cabecalho { titulo: "Ativação de Licenças"; subtitulo: "Gerencie a ativação do Windows e do pacote Microsoft Office."; }
+                        HorizontalLayout {
+                            spacing: 16px;
+                            CartaoAtivacao {
+                                titulo: "Windows";
+                                icone: Ic.window;
+                                cor: Tema.primaria;
+                                descricao: "Ativação oficial da licença já instalada no computador (slmgr /ato), com verificação do status antes e depois.";
+                                botao: "Verificar e Ativar Windows";
+                                clicked => { root.acao("ativar_windows"); }
+                            }
+                            CartaoAtivacao {
+                                titulo: "Microsoft Office";
+                                icone: Ic.article;
+                                cor: Tema.aviso;
+                                descricao: "Ativação do Office instalado pela ferramenta oficial ospp.vbs (/act), confirmando a licença com /dstatus.";
+                                botao: "Ativar Pacote Office";
+                                clicked => { root.acao("ativar_office"); }
+                            }
+                        }
+                    }
+
+                    // ---------- Softwares
+                    if pagina == 2 && !console-expandido: VerticalLayout {
+                        spacing: 16px;
+                        alignment: start;
+                        HorizontalLayout {
+                            Cabecalho {
+                                titulo: "Instalação de Softwares";
+                                subtitulo: windows ? "Os mesmos programas do modo Terminal (Winget → Chocolatey → instalador oficial)." : "Os mesmos programas do modo Terminal (gerenciador de pacotes do Linux).";
+                                horizontal-stretch: 1;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: end;
+                                VerticalLayout {
+                                    alignment: start;
+                                    BotaoContorno { texto: "Marcar todos"; altura: 40px; clicked => { root.marcar-todos(true); } }
+                                }
+                                VerticalLayout {
+                                    alignment: start;
+                                    BotaoContorno { texto: "Limpar"; altura: 40px; clicked => { root.marcar-todos(false); } }
+                                }
+                            }
+                        }
+                        // Cartões de 330px que quebram de linha, como o Row(wrap=True) do Flet
+                        grade := Rectangle {
+                            property <int> colunas: max(1, floor((self.width + 12px) / 342px));
+                            height: ceil(programas.length / colunas) * 76px - 12px;
+                            for p[i] in programas: Cartao {
+                                x: mod(i, grade.colunas) * 342px;
+                                y: floor(i / grade.colunas) * 76px;
+                                width: 330px;
+                                height: 64px;
+                                background: tp.has-hover ? Tema.cartao.brighter(8%) : Tema.cartao;
+                                animate background { duration: 150ms; }
+                                tp := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.alternar-programa(i); }
+                                }
+                                HorizontalLayout {
+                                    padding: 12px;
+                                    spacing: 10px;
+                                    Rectangle {
+                                        width: 22px;
+                                        Icone {
+                                            text: p.marcado ? Ic.check-box : Ic.check-box-vazio;
+                                            color: p.marcado ? Tema.primaria : Tema.muted;
+                                            font-size: 22px;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text { text: p.nome; color: white; font-size: 15px; font-weight: 700; }
+                                        Text { text: p.descricao; color: Tema.muted; font-size: 12px; }
+                                    }
+                                    if p.instalado: VerticalLayout {
+                                        alignment: center;
+                                        Chip { texto: "instalado"; cor: Tema.sucesso; }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            alignment: start;
+                            BotaoCheio { texto: "Instalar Selecionados"; icone: Ic.download; cor: Tema.sucesso; clicked => { root.instalar("selecionados"); } }
+                            BotaoContorno { texto: "Instalar Todos"; icone: Ic.download-offline; clicked => { root.instalar("todos"); } }
+                        }
+                    }
+
+                    // ---------- Atualizar
+                    if pagina == 3 && !console-expandido: VerticalLayout {
+                        spacing: 16px;
+                        alignment: start;
+                        Cabecalho {
+                            titulo: "Atualizar Sistema";
+                            subtitulo: windows ? "Windows Update (API nativa, uma atualização por vez, com progresso) + Winget para os aplicativos." : "Gerenciador nativo (APT / Pacman / DNF / Zypper) + Flatpak, com a saída ao vivo.";
+                        }
+                        Cartao {
+                            VerticalLayout {
+                                padding: 22px;
+                                spacing: 14px;
+                                alignment: start;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    alignment: start;
+                                    Icone { text: Ic.system-update; color: Tema.primaria; font-size: 28px; }
+                                    Text { text: "Atualização completa (" + (windows ? "Windows" : "Linux") + ")"; color: white; font-size: 18px; font-weight: 700; vertical-alignment: center; }
+                                }
+                                Text {
+                                    text: "Acompanhe a porcentagem, a atualização atual e o tempo no painel de progresso. Se alguma etapa demorar demais, use \"Pular etapa\".";
+                                    color: Tema.muted;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    BotaoCheio { texto: "Iniciar Atualização Completa"; icone: Ic.rocket; altura: 48px; clicked => { root.acao("atualizar_sistema"); } }
+                                }
+                            }
+                        }
+                    }
+
+                    // ---------- Desempenho
+                    if pagina == 4 && !console-expandido: VerticalLayout {
+                        spacing: 16px;
+                        alignment: start;
+                        Cabecalho { titulo: "Otimização e Desempenho"; subtitulo: "As mesmas opções do menu \"Configurações de desempenho\" do modo Terminal."; }
+                        HorizontalLayout {
+                            spacing: 14px;
+                            for op in [
+                                { t: "Aplicar todas as configurações", d: "Desativa serviços desnecessários e ajusta a aparência para melhor desempenho.", i: Ic.speed, k: "desempenho_completo", p: true },
+                                { t: "Desativar serviços do Windows", d: "Ajusta SysMain (Superfetch), preservando o Windows Update.", i: Ic.services, k: "desativar_servicos", p: false },
+                                { t: "Configurar aparência", d: "Aplica o ajuste de melhor desempenho nas Opções de Desempenho do Windows.", i: Ic.palette, k: "aparencia", p: false },
+                            ]: Cartao {
+                                horizontal-stretch: 1;
+                                preferred-width: 0px;
+                                VerticalLayout {
+                                    padding: 18px;
+                                    spacing: 12px;
+                                    alignment: start;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: start;
+                                        Icone { text: op.i; color: op.p ? Tema.primaria : Tema.muted; }
+                                        Text { text: op.t; color: white; font-size: 16px; font-weight: 700; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+                                    }
+                                    Text { text: op.d; color: Tema.muted; font-size: 12px; wrap: word-wrap; }
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        BotaoCheio {
+                                            texto: "Executar";
+                                            altura: 40px;
+                                            cor: op.p ? Tema.primaria : #323856;
+                                            cor-texto: op.p ? Tema.texto-escuro : white;
+                                            clicked => { root.acao(op.k); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ---------- Console (igual ao modo Terminal)
+                    Cartao {
+                        height: console-expandido ? max(320px, area.visible-height - 4px) : 392px;
+                        animate height { duration: 250ms; easing: ease-in-out; }
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Icone { text: Ic.terminal; color: Tema.primaria; font-size: 18px; }
+                                Text { text: "Console (igual ao modo Terminal)"; color: white; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                                BotaoIcone { icone: Ic.delete; clicked => { root.limpar-console(); } }
+                                BotaoIcone {
+                                    icone: console-expandido ? Ic.close-full : Ic.open-full;
+                                    clicked => { console-expandido = !console-expandido; area.viewport-y = 0; }
+                                }
+                            }
+                            Rectangle {
+                                vertical-stretch: 1;
+                                background: Tema.console-fundo;
+                                border-radius: 10px;
+                                border-width: 1px;
+                                border-color: Tema.console-borda;
+                                clip: true;
+                                lista := ListView {
+                                    x: 10px;
+                                    y: 6px;
+                                    width: parent.width - 14px;
+                                    height: parent.height - 12px;
+                                    viewport-y <=> root.console-y;
+                                    // Fonte monoespaçada: cada trecho colorido começa na
+                                    // coluna exata, como no terminal.
+                                    for linha in console: Rectangle {
+                                        height: 18px;
+                                        for t in linha.trechos: Text {
+                                            x: t.coluna * root.largura-caractere;
+                                            text: t.texto;
+                                            color: t.cor;
+                                            font-family: Tema.fonte-console;
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------- Painel de progresso (visível em todas as abas)
+            if prog-visivel: Cartao {
+                property <color> cor-estado: prog-estado == "executando" ? Tema.primaria : prog-estado == "concluido" ? Tema.sucesso : prog-estado == "erro" ? Tema.erro : Tema.aviso;
+                property <color> cor-barra: prog-estado == "erro" ? Tema.erro : (prog-estado == "cancelado" || prog-estado == "aviso") ? Tema.aviso : #16C60C;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Icone {
+                            text: Ic.autorenew;
+                            color: Tema.primaria;
+                            font-size: 20px;
+                        }
+                        Text { text: prog-titulo; color: white; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+                        VerticalLayout {
+                            alignment: center;
+                            Chip {
+                                cor: cor-estado;
+                                texto: prog-estado == "executando" ? "EM ANDAMENTO" : prog-estado == "concluido" ? "CONCLUÍDO" : prog-estado == "aviso" ? "CONCLUÍDO COM FALHAS" : prog-estado == "cancelado" ? "CANCELADO" : "ERRO";
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        if prog-estado == "executando": BotaoContorno { texto: "Pular etapa"; icone: Ic.skip-next; altura: 40px; clicked => { root.pular(); } }
+                        if prog-estado == "executando": BotaoCheio { texto: "Cancelar"; icone: Ic.stop; cor: Tema.erro; cor-texto: white; altura: 40px; clicked => { root.cancelar(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            width: 80px;
+                            text: prog-pct < 0 ? "..." : round(prog-pct) + "%";
+                            color: #16C60C;
+                            font-size: 22px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Barra { valor: prog-pct < 0 ? -1 : prog-pct / 100; cor: cor-barra; height: 10px; raio: 5px; }
+                        }
+                    }
+                    Text { text: prog-caminho; color: white; font-size: 13px; wrap: word-wrap; }
+                    if prog-detalhe != "": Text { text: prog-detalhe; color: Tema.muted; font-size: 12px; wrap: word-wrap; }
+                    Text { text: prog-tempos; color: prog-tempos-aviso ? Tema.aviso : Tema.muted; font-size: 12px; wrap: word-wrap; }
+                }
+            }
+        }
+    }
+
+    // ------------------------------ diálogo "Escolha o modo de execução"
+    if dialogo-perfil: Rectangle {
+        background: #000000a0;
+        TouchArea { }
+        Rectangle {
+            width: 420px;
+            height: corpo.preferred-height;
+            background: #2b2a33;
+            border-radius: 28px;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000090;
+            corpo := VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Icone { text: Ic.tune; color: Tema.primaria; font-size: 24px; }
+                    Text { text: "Escolha o modo de execução"; color: white; font-size: 22px; vertical-alignment: center; }
+                }
+                Text { text: "O modo recomendado é apenas uma sugestão."; color: #c9c5d0; font-size: 14px; }
+                for p in [
+                    { id: "economico", n: "Econômico", d: "2 tarefas de software ao mesmo tempo", i: Ic.eco },
+                    { id: "equilibrado", n: "Equilibrado", d: "3 tarefas de software ao mesmo tempo", i: Ic.balance },
+                    { id: "turbo", n: "Turbo", d: "6 tarefas de software ao mesmo tempo", i: Ic.fire },
+                    { id: "automatico", n: "Automático", d: "Adapta-se ao uso de CPU e memória", i: Ic.auto-mode },
+                ]: Rectangle {
+                    height: 56px;
+                    border-radius: 14px;
+                    background: tq.pressed ? #ffffff26 : tq.has-hover ? #ffffff14 : #ffffff08;
+                    border-width: 1px;
+                    border-color: p.id == recomendado ? Tema.primaria : #ffffff12;
+                    animate background { duration: 150ms; }
+                    tq := TouchArea { mouse-cursor: pointer; clicked => { root.escolher-perfil(p.id); } }
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 12px;
+                        Icone { text: p.i; color: p.id == recomendado ? Tema.primaria : Tema.contorno-texto; font-size: 22px; }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text { text: p.n + (p.id == recomendado ? " — recomendado" : ""); color: white; font-size: 14px; font-weight: 600; }
+                            Text { text: p.d; color: Tema.muted; font-size: 12px; }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    Rectangle {
+                        height: 40px;
+                        width: 90px;
+                        border-radius: 20px;
+                        background: tv.has-hover ? #ffffff14 : transparent;
+                        Text { text: "Voltar"; color: Tema.contorno-texto; font-size: 14px; font-weight: 500; }
+                        tv := TouchArea { mouse-cursor: pointer; clicked => { root.dialogo-perfil = false; } }
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------ notificação (SnackBar)
+    Rectangle {
+        property <length> alvo: aviso-visivel ? root.height - 64px : root.height + 10px;
+        x: (root.width - self.width) / 2;
+        y: alvo;
+        animate y { duration: 250ms; easing: ease-out; }
+        width: min(root.width - 40px, max(360px, txt.preferred-width + 40px));
+        height: 48px;
+        border-radius: 8px;
+        background: aviso-cor;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000080;
+        txt := Text { text: aviso-texto; color: white; font-size: 14px; }
+    }
+}

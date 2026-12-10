@@ -1,4 +1,4 @@
-name: Build AutoTEC Plus 5.0.1 Native
+name: Build AutoTEC Plus Native (C#, C++, Rust)
 
 on:
   push:
@@ -66,11 +66,14 @@ jobs:
           }
           native/engine/target/release/autotec-engine.exe --self-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Validate Linux adapter
+      - name: Validate Linux engine
         if: runner.os == 'Linux'
         run: |
-          bash -n native/engine/src/linux.sh
           native/engine/target/release/autotec-engine --self-test
+          # O terminal do motor tem que ser o mesmo do Python (menu principal)
+          printf '7\n' | native/engine/target/release/autotec-engine --terminal > /tmp/engine-term.txt
+          grep -q "MENU PRINCIPAL" /tmp/engine-term.txt
+          grep -q "Encerrando" /tmp/engine-term.txt
       - name: Embed engine into single-file builds
         if: runner.os == 'Windows'
         shell: pwsh
@@ -191,16 +194,16 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "$lang version exit" }
             Remove-Item $exe -Force
           }
-          foreach ($lang in @("Rust", "CSharp")) {
+          foreach ($lang in @("Rust", "CSharp", "Cpp")) {
             $exe = Join-Path $iso "AutoTEC_Plus_$ver`_$lang.exe"
             Copy-Item "release_assets/AutoTEC_Plus_$ver`_$lang.exe" $exe
             $inp = Join-Path $iso "in.txt"
-            "exit" | Out-File -Encoding ascii $inp
+            "7" | Out-File -Encoding ascii $inp
             $outp = Join-Path $iso "out-$lang.txt"
             $p = Start-Process -FilePath $exe -ArgumentList "--terminal" -RedirectStandardInput $inp -RedirectStandardOutput $outp -NoNewWindow -PassThru
             if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$lang terminal nao terminou" }
-            $txt = Get-Content $outp -Raw
-            if ($txt -notmatch "Terminal") { throw "$lang terminal sem saida do motor embutido" }
+            $txt = Get-Content $outp -Raw -Encoding UTF8
+            if ($txt -notmatch "MENU PRINCIPAL") { throw "$lang terminal sem saida do motor embutido" }
             Remove-Item $exe -Force
           }
           Get-ChildItem release_assets | Select-Object Name, Length
@@ -266,8 +269,10 @@ jobs:
             if ! echo "$out" | grep -qx "$ver"; then echo "$lang version retornou [$out] esperado $ver"; exit 1; fi
             true
           done
-          printf 'exit\n' | timeout -k 5 60 AppDirRust/usr/bin/autotec-ui --terminal > /tmp/out-rust.txt 2>&1 || true
-          grep -q Terminal /tmp/out-rust.txt || { echo "Rust terminal sem motor"; cat /tmp/out-rust.txt; exit 1; }
+          for lang in Rust CSharp Cpp; do
+            printf '7\n' | APPDIR="$PWD/AppDir$lang" QT_QPA_PLATFORM=offscreen timeout -k 5 60 "AppDir$lang/AppRun" --terminal > "/tmp/out-$lang.txt" 2>&1 || true
+            grep -q "MENU PRINCIPAL" "/tmp/out-$lang.txt" || { echo "$lang terminal sem motor"; cat "/tmp/out-$lang.txt"; exit 1; }
+          done
           ls -la release_assets
       - name: Upload native artifacts
         uses: actions/upload-artifact@v4

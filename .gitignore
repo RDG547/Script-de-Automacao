@@ -10,3 +10,8 @@ __pycache__/
 *.pyc
 *.log
 appimagetool-x86_64.AppImage
+# builds das versões nativas
+native/*/target/
+native/csharp/bin/
+native/csharp/obj/
+build-cpp/
