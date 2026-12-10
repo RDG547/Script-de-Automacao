@@ -1,0 +1,6 @@
+[package]
+name = "autotec-rust"
+version = "5.0.0"
+edition = "2021"
+[dependencies]
+slint = { version = "=1.10.0", default-features = false, features = ["std","backend-winit","renderer-software","compat-1-2"] }
