@@ -138,12 +138,12 @@ public sealed class Dashboard : Window
         buttons.Children.Add(Btn("🧹 Limpar console", () => console.Text = ""));
         buttons.Children.Add(Btn("⌨ Terminal", OpenTerminal));
         var mainPanel = new StackPanel { Spacing = 12, Margin = new Thickness(4), Children = { heading, metricsCard, profileRow, content, status, progress, buttons, new TextBlock { Text = "⌨ Terminal — saída em tempo real", Foreground = Brush.Parse("#00D2FF"), FontWeight = FontWeight.Bold }, console } };
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("224,*"), ColumnSpacing = 16, Margin = new Thickness(16) };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("224,16,*"), Margin = new Thickness(16) };
         grid.Children.Add(sidebar);
         var scroll = new ScrollViewer { Content = mainPanel };
-        Grid.SetColumn(scroll, 1); grid.Children.Add(scroll);
+        Grid.SetColumn(scroll, 2); grid.Children.Add(scroll);
         BuildOverlay();
-        Grid.SetColumnSpan(overlay, 2); grid.Children.Add(overlay);
+        Grid.SetColumnSpan(overlay, 3); grid.Children.Add(overlay);
         return grid;
     }
 
