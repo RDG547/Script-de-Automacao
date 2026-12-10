@@ -166,8 +166,8 @@ jobs:
       - name: Conferir todos os pacotes
         run: |
           for lang in CSharp Cpp Rust; do
-            test -s "release_assets/AutoTEC_Plus_${{ needs.versao.outputs.versao }}_$lang-Windows-x64.zip"
-            test -s "release_assets/AutoTEC_Plus_${{ needs.versao.outputs.versao }}_$lang-Linux-x64.tar.gz"
+            test -s "release_assets/AutoTEC_Plus_${{ needs.versao.outputs.versao }}_$lang.exe"
+            test -s "release_assets/AutoTEC_Plus_${{ needs.versao.outputs.versao }}_$lang-x86_64.AppImage"
           done
           test -s release_assets/AutoTEC_Plus_${{ needs.versao.outputs.versao }}_Python.exe
           test -s release_assets/AutoTEC_Plus_${{ needs.versao.outputs.versao }}_Python-x86_64.AppImage
