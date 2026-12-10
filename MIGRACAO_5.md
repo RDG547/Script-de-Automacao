@@ -1,13 +1,14 @@
-# AutoTEC Plus 5.0.0 — desenvolvimento
+# AutoTEC Plus 5.0.0 — implementação em validação
 
-Esta branch contém a atualização Python. C#, C++ e Rust ainda não são versões implementadas nem publicadas.
+Quatro edições: Python/Flet, C#/Avalonia, C++/Qt, Rust/Slint. As três edições nativas usam o mesmo executável autotec-engine escrito em Rust, com adaptadores PowerShell/Bash para operações do SO. Não dependem de Python; não são três reescritas independentes do motor. Todos os pacotes nativos precisam conter o motor ao lado da interface.
 
-- Seleção explícita de perfil antes de executar as ações principais.
-- Etapas 2–4 iniciam em paralelo; a instalação de updates aguarda a fila de instaladores.
-- A etapa 2 do script completo verifica e solicita ativação oficial da licença instalada; não executa ativadores externos.
-- Downloads oficiais disponíveis em paralelo, com instalação direta do Chrome (MSI) e Firefox (EXE) elegível para sobreposição; gerenciadores e atualizações mantêm exclusão para evitar conflitos. Assinatura Authenticode exigida para downloads diretos.
-- Windows Update inclui software, drivers e opcionais oferecidos pela origem configurada. Não ignora política corporativa, não instala updates ocultos e não reinicia automaticamente.
-- O Windows Update permanece habilitado.
-- Deduplicação de atalhos conhecidos por destino, sem remover atalhos com argumentos.
-- Pular durante um grupo paralelo pula o grupo; cancelar solicita a interrupção do grupo inteiro.
-- Build Python usa o workflow existente, com nomes de artefatos 5.0.0. O push na branch executa os builds e testes. A release deve aguardar validação em Windows e Linux. O modo Automático estima o limite de concorrência no início da fila a partir de recursos disponíveis; ainda não ajusta tarefas que já estão em andamento.
+- Perfis explícitos, sugestão baseada em CPU/RAM, seleção do usuário.
+- Windows: etapas 2–4 concorrentes, atualização instala após fila de aplicativos; Chrome MSI e Firefox EXE podem sobrepor-se; gerenciadores ficam serializados.
+- Opcionais e drivers: busca via Windows Update. Não ignora políticas existentes ou atualizações ocultas.
+- Licenças nativas: ativação oficial da licença instalada. Office nativo usa Winget Microsoft.Office ou instalador autorizado, não necessariamente a edição 2019 existente no Python.
+- Atalhos: deduplicação por executável conhecido, atalhos com argumentos preservados. Windows Update permanece habilitado.
+- Cancelamento e pulo: atualmente o pulo nativo interrompe toda a ação; precisa ser separado por etapa antes da versão estável.
+- Linux: gerenciador disponível; Office equivalente LibreOffice. Funções de licença/serviços/aparência do Windows não são suportadas no Linux.
+- Execute como administrador no Windows ou root no Linux. As novas interfaces não fazem elevação automática ainda. Linux Qt requer bibliotecas Qt6 instaladas.
+- Os builds nativos são de desenvolvimento até validar visualmente em Windows/Linux, verificar instalações reais, atualizações, atalhos e aparência. Smoke tests não demonstram equivalência completa.
+- A release estável 5.0.0 não deve ser publicada antes de confirmar os quatro builds e a equivalência funcional. Não há benchmark real ainda.

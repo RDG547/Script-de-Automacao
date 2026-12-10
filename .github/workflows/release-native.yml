@@ -1,0 +1,94 @@
+name: Build AutoTEC Plus 5.0.0 Native
+on:
+  push:
+    branches: [main, autotec-5-python]
+    paths:
+      - 'native/**'
+      - '.github/workflows/release-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libxcb-cursor0 libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+      - uses: jurplel/install-qt-action@v4
+        if: runner.os == 'Windows'
+        with:
+          version: '6.8.3'
+          arch: 'win64_msvc2022_64'
+      - name: Build and test engine
+        run: |
+          cargo build --release --manifest-path native/engine/Cargo.toml
+          cargo test --release --manifest-path native/engine/Cargo.toml
+      - name: Validate Windows adapters
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($file in @("native/engine/src/windows.ps1", "native/engine/src/updates.ps1")) {
+            $tokens = $null; $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path,[ref]$tokens,[ref]$errors)
+            if ($errors) { $errors | Out-String | Write-Error; exit 1 }
+          }
+          native/engine/target/release/autotec-engine.exe --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate Linux adapter
+        if: runner.os == 'Linux'
+        run: |
+          bash -n native/engine/src/linux.sh
+          native/engine/target/release/autotec-engine --self-test
+      - name: Build C# Windows
+        if: runner.os == 'Windows'
+        run: dotnet publish native/csharp/AutoTEC.csproj -c Release -r win-x64 --self-contained true -o packages/CSharp
+      - name: Build C# Linux
+        if: runner.os == 'Linux'
+        run: dotnet publish native/csharp/AutoTEC.csproj -c Release -r linux-x64 --self-contained true -o packages/CSharp
+      - name: Build C++
+        run: |
+          cmake -S native/cpp -B build-cpp -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-cpp --config Release --parallel 2
+      - name: Build Rust UI
+        run: cargo build --release --manifest-path native/rust/Cargo.toml
+      - name: Package and smoke-test Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force packages/Cpp,packages/Rust,release_assets | Out-Null
+          Copy-Item build-cpp/Release/AutoTEC-Cpp.exe packages/Cpp/
+          windeployqt --release --no-translations packages/Cpp/AutoTEC-Cpp.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item native/rust/target/release/autotec-rust.exe packages/Rust/
+          foreach ($folder in @('CSharp','Cpp','Rust')) { Copy-Item native/engine/target/release/autotec-engine.exe "packages/$folder/" }
+          foreach ($exe in @('packages/CSharp/AutoTEC-CSharp.exe','packages/Cpp/AutoTEC-Cpp.exe','packages/Rust/autotec-rust.exe')) {
+            $version = & $exe --version
+            if ($LASTEXITCODE -ne 0 -or "$version".Trim() -ne '5.0.0') { throw "Smoke test falhou: $exe" }
+          }
+          foreach ($folder in @('CSharp','Cpp','Rust')) { Compress-Archive -Path "packages/$folder/*" -DestinationPath "release_assets/AutoTEC_Plus_5.0.0_$folder-Windows-x64.zip" }
+      - name: Package and smoke-test Linux
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p packages/Cpp packages/Rust release_assets
+          cp build-cpp/AutoTEC-Cpp packages/Cpp/
+          cp native/rust/target/release/autotec-rust packages/Rust/
+          for folder in CSharp Cpp Rust; do cp native/engine/target/release/autotec-engine "packages/$folder/"; done
+          for exe in packages/CSharp/AutoTEC-CSharp packages/Cpp/AutoTEC-Cpp packages/Rust/autotec-rust; do test "$("$exe" --version)" = '5.0.0'; done
+          for folder in CSharp Cpp Rust; do tar -czf "release_assets/AutoTEC_Plus_5.0.0_$folder-Linux-x64.tar.gz" -C "packages/$folder" .; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoTEC-5.0.0-native-${{ runner.os }}
+          path: release_assets/*
+          if-no-files-found: error
