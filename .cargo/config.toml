@@ -1,0 +1,8 @@
+# Windows: o runtime do Visual C++ (vcruntime140.dll) vai embutido no .exe.
+# Sem isso, o programa não abre num Windows recém-formatado, que ainda não tem
+# o "Microsoft Visual C++ Redistributable" instalado (erro de DLL ausente).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.i686-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

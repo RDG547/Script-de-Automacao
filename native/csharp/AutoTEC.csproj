@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AutoTEC-CSharp</AssemblyName>
     <RootNamespace>AutoTEC</RootNamespace>
-    <Version>5.1.2</Version>
+    <Version>5.1.3</Version>
     <ApplicationIcon>..\..\icon.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>

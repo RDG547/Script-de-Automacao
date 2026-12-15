@@ -59,7 +59,7 @@ jobs:
 
       - name: Compilar AutoTEC_Plus_${{ needs.versao.outputs.versao }}_Python.exe
         run: |
-          pyinstaller --noconfirm --onefile --console --uac-admin --icon="icon.ico" --name="AutoTEC_Plus_${{ needs.versao.outputs.versao }}_Python" --add-data="icon.ico;." --add-data="config_interface.json;." --add-data="audio_conclusao.wav;." --add-data="audioz.wav;." --add-data="recursos;recursos" --collect-all flet --collect-all flet_desktop --hidden-import=psutil --hidden-import=pywinauto --hidden-import=pyautogui --hidden-import=colorama --hidden-import=winshell --hidden-import=elevate --hidden-import=comtypes --hidden-import=comtypes.stream main.py
+          pyinstaller --noconfirm --onefile --console --uac-admin --icon="icon.ico" --name="AutoTEC_Plus_${{ needs.versao.outputs.versao }}_Python" --add-data="icon.ico;." --add-data="config_interface.json;." --add-data="audio_conclusao.wav;." --add-data="audioz.wav;." --add-data="recursos;recursos" --collect-all flet --collect-all flet_desktop --hidden-import=psutil --hidden-import=pywinauto --hidden-import=pyautogui --hidden-import=colorama --hidden-import=winshell --hidden-import=elevate --hidden-import=comtypes --hidden-import=comtypes.stream --exclude-module tkinter --exclude-module _tkinter main.py
 
       - name: Conferir se o cliente Flet foi embutido no EXE
         run: |

@@ -1,4 +1,4 @@
-// AutoTEC Plus v5.1.2 — versão C++ (interface Qt).
+// AutoTEC Plus v5.1.3 — versão C++ (interface Qt).
 //
 // A interface tem o mesmo visual da versão Python/Flet. Todo o trabalho é
 // feito pelo motor nativo (autotec-engine, ao lado deste executável): no modo
@@ -14,7 +14,7 @@
 #include <unistd.h>
 #endif
 
-static const char* VERSAO = "5.1.2";
+static const char* VERSAO = "5.1.3";
 static const bool WINDOWS =
 #ifdef Q_OS_WIN
     true;
@@ -971,6 +971,22 @@ private:
 
 };
 
+/// Esconde a janela preta do terminal quando a interface gráfica abre (ela já
+/// tem o console dentro). Só se a janela foi aberta para este programa (ou para
+/// o lançador do .exe único), e não um CMD em que o usuário digitou o comando.
+static void ocultarConsole() {
+#ifdef Q_OS_WIN
+    HWND janela = GetConsoleWindow();
+    DWORD lista[8];
+    DWORD total = GetConsoleProcessList(lista, 8);
+    DWORD limite = qEnvironmentVariableIsSet("AUTOTEC_CPP_LAUNCHER") ? 2 : 1;
+    if (janela && total > 0 && total <= limite) {
+        ShowWindow(janela, SW_MINIMIZE);  // Windows Terminal
+        ShowWindow(janela, SW_HIDE);      // console clássico
+    }
+#endif
+}
+
 #ifndef Q_OS_WIN
 /// Linux: reabre como root pelo pkexec (igual à versão Python). No AppImage o
 /// root não enxerga a montagem FUSE do usuário: reabre o próprio .AppImage
@@ -1045,6 +1061,7 @@ int main(int argc, char** argv) {
         painel = new Painel;
         painel->setAttribute(Qt::WA_DeleteOnClose);
         painel->showMaximized();  // Já abre maximizada (como a versão Python)
+        ocultarConsole();         // A interface já tem o console dentro
     };
     if (a.arguments().contains("--gui")) {
         abrirPainel();

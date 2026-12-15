@@ -124,8 +124,21 @@ jobs:
           $wdq = $null; $cmd = Get-Command windeployqt.exe -ErrorAction SilentlyContinue; if ($cmd) { $wdq = $cmd.Source }
           if ($env:Qt6_Dir) { $cand = Join-Path $env:Qt6_Dir "bin/windeployqt.exe"; if (Test-Path $cand) { $wdq = $cand } }
           if (-not $wdq) { $found = Get-ChildItem -Path @(@($env:QT_ROOT, $env:Qt6_Dir, "D:\a\Qt", "$env:RUNNER_TEMP\Qt", "C:\Qt") | Where-Object { $_ }) -Recurse -Filter windeployqt.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($found) { $wdq = $found.FullName } }
-          & $wdq --release --no-translations packages/Cpp/AutoTEC-Cpp.exe
+          & $wdq --release --no-translations --no-compiler-runtime packages/Cpp/AutoTEC-Cpp.exe
           Copy-Item native/engine/target/release/autotec-engine.exe packages/Cpp/
+          # Runtime do Visual C++ junto do programa (Windows recém-formatado não tem
+          # o "VC++ Redistributable"): msvcp140*.dll, vcruntime140*.dll, concrt140.dll
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = Get-ChildItem (Join-Path $vs "VC\Redist\MSVC") -Directory | Sort-Object Name -Descending |
+            ForEach-Object { Get-ChildItem (Join-Path $_.FullName "x64") -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue } |
+            Select-Object -First 1
+          if (-not $crt) { throw "Runtime do Visual C++ (Microsoft.VC*.CRT) não encontrado" }
+          Write-Host "Runtime do Visual C++: $($crt.FullName)"
+          Copy-Item (Join-Path $crt.FullName "*.dll") packages/Cpp/ -Force
+          python -m pip install --quiet pefile
+          python ci/verificar_dlls.py packages/Cpp native/engine/target/release/autotec-engine.exe native/rust/target/release/autotec-rust.exe
+          if ($LASTEXITCODE -ne 0) { throw "Há DLLs faltando para um Windows recém-formatado" }
           & packages/Cpp/AutoTEC-Cpp.exe --version
           # validado por --version acima
           if ($LASTEXITCODE -ne 0) { throw "AutoTEC-Cpp version exit" }
@@ -154,6 +167,7 @@ jobs:
                       File.Delete(zip);
                   }
                   ProcessStartInfo psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+                  psi.Environment["AUTOTEC_CPP_LAUNCHER"] = "1";
                   foreach (string a in args) { psi.ArgumentList.Add(a); }
                   using Process p = Process.Start(psi) ?? throw new InvalidOperationException("falha ao iniciar");
                   p.WaitForExit();

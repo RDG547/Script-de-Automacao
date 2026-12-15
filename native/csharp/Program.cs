@@ -1,4 +1,4 @@
-// AutoTEC Plus v5.1.2 — versão C# (interface Avalonia).
+// AutoTEC Plus v5.1.3 — versão C# (interface Avalonia).
 //
 // A interface tem o mesmo visual da versão Python/Flet (cores, ícones Material,
 // botões arredondados, animações). Todo o trabalho é feito pelo motor nativo
@@ -11,7 +11,7 @@ namespace AutoTEC;
 
 internal static class Program
 {
-    public const string Versao = "5.1.2";
+    public const string Versao = "5.1.3";
 
     /// <summary>Escolhido "Terminal / CMD" na janela inicial.</summary>
     public static bool ModoTerminal;
@@ -47,6 +47,33 @@ internal static class Program
 
     [System.Runtime.InteropServices.DllImport("libc")]
     static extern uint geteuid();
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern IntPtr GetConsoleWindow();
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern uint GetConsoleProcessList(uint[] lista, uint total);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool ShowWindow(IntPtr janela, int comando);
+
+    /// <summary>
+    /// Esconde a janela preta do terminal quando a interface gráfica abre (ela já
+    /// tem o console dentro). Só se a janela foi aberta para este programa, e não
+    /// um CMD em que o usuário digitou o comando. O console continua existindo.
+    /// </summary>
+    public static void OcultarConsole()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            IntPtr janela = GetConsoleWindow();
+            if (janela == IntPtr.Zero || GetConsoleProcessList(new uint[8], 8) != 1) return;
+            ShowWindow(janela, 6); // SW_MINIMIZE (Windows Terminal)
+            ShowWindow(janela, 0); // SW_HIDE (console clássico)
+        }
+        catch { }
+    }
 
     static string? NoPath(string programa) =>
         (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':', StringSplitOptions.RemoveEmptyEntries)

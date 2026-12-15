@@ -45,18 +45,22 @@ except ImportError:
 IS_WINDOWS = platform.system() == "Windows"
 
 # Imports exclusivos do Windows (protegidos para abrir normalmente no Linux)
+# pywinauto e elevate são carregados só quando usados: o pywinauto inicializa
+# o COM/UI Automation ao ser importado, o que deixava a abertura do programa
+# (e da interface gráfica) lenta e podia travar num Windows recém-formatado.
 if IS_WINDOWS:
-    from pywinauto import Application
-    from pywinauto.findwindows import ElementNotFoundError
-    from pywinauto.timings import TimeoutError
-    from elevate import elevate
     import winshell
     import winsound
+    # O mesmo ajuste de DPI que o pywinauto fazia ao ser importado: cliques do
+    # pyautogui/pywinauto nas coordenadas reais da tela.
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
 else:
-    Application = None
-    ElementNotFoundError = Exception
-    TimeoutError = Exception
-    elevate = None
     winshell = None
     winsound = None
 
@@ -2142,13 +2146,16 @@ class ConfiguradorWindows:
     def calcular_escala_dpi():
         """Calcula a escala DPI para ajustar posições em telas de alta resolução."""
         try:
-            import tkinter as tk
-            root = tk.Tk()
-            root.withdraw()  # Esconder a janela
-
-            # Obter DPI da tela
-            dpi = root.winfo_fpixels('1i')
-            root.destroy()
+            # Obter DPI da tela (direto do Windows; o .exe não leva mais o tkinter)
+            user32 = ctypes.windll.user32
+            try:
+                dpi = float(user32.GetDpiForSystem())
+            except AttributeError:  # Windows anterior ao 10 (1607)
+                hdc = user32.GetDC(0)
+                dpi = float(ctypes.windll.gdi32.GetDeviceCaps(hdc, 88))  # LOGPIXELSX
+                user32.ReleaseDC(0, hdc)
+            if dpi <= 0:
+                raise ValueError("DPI inválido")
 
             # DPI padrão é 96, calcular escala
             escala = dpi / 96.0
@@ -2180,6 +2187,7 @@ class ConfiguradorWindows:
 
             # Iniciar o aplicativo
             logging.info("Executando SystemPropertiesPerformance.exe...")
+            from pywinauto import Application
             app = Application().start('SystemPropertiesPerformance.exe')
 
             # Aguardar mais tempo para o carregamento
@@ -3385,6 +3393,7 @@ def main():
     if IS_WINDOWS and not verificar_admin():
         print(f"{Fore.YELLOW}Solicitando privilégios de administrador...{Style.RESET_ALL}")
         try:
+            from elevate import elevate
             elevate()  # Eleva permissões para executar como administrador
         except Exception as e:
             logging.error(f"Não foi possível obter privilégios de administrador: {e}")

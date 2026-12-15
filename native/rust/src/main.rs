@@ -1,4 +1,4 @@
-//! AutoTEC Plus v5.1.2 — versão Rust (interface Slint).
+//! AutoTEC Plus v5.1.3 — versão Rust (interface Slint).
 //!
 //! A interface tem o mesmo visual da versão Python/Flet. Todo o trabalho é
 //! feito pelo motor nativo (autotec-engine, embutido neste executável): no modo
@@ -18,7 +18,7 @@ use std::time::Duration;
 
 slint::include_modules!();
 
-const VERSAO: &str = "5.1.2";
+const VERSAO: &str = "5.1.3";
 const MAX_LINHAS_CONSOLE: usize = 2500;
 const ALTURA_LINHA: f32 = 18.0;
 
@@ -83,6 +83,34 @@ fn garantir_admin(args: &[String]) {
     let r = unsafe { ShellExecuteW(0, op.as_ptr(), exe.as_ptr(), params.as_ptr(), std::ptr::null(), 1) };
     std::process::exit(if r > 32 { 0 } else { 1 });
 }
+
+/// Esconde a janela preta do terminal quando a interface gráfica abre (ela já
+/// tem o console dentro). Só se a janela foi aberta para este programa, e não
+/// um CMD em que o usuário digitou o comando. O console continua existindo.
+#[cfg(windows)]
+fn ocultar_console() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetConsoleWindow() -> isize;
+        fn GetConsoleProcessList(lista: *mut u32, total: u32) -> u32;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
+    }
+    unsafe {
+        let janela = GetConsoleWindow();
+        let mut lista = [0u32; 8];
+        let total = GetConsoleProcessList(lista.as_mut_ptr(), lista.len() as u32);
+        if janela != 0 && total == 1 {
+            ShowWindow(janela, 6); // SW_MINIMIZE (Windows Terminal)
+            ShowWindow(janela, 0); // SW_HIDE (console clássico)
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn ocultar_console() {}
 
 /// Linux: reabre o programa como root pelo pkexec (como a versão Python).
 /// No AppImage, o root não enxerga a montagem FUSE do usuário: reabre o
@@ -358,6 +386,7 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(u) = u.upgrade() {
                 let _ = u.show();
                 u.window().set_maximized(true);
+                ocultar_console();
             }
             if let Some(l) = l.upgrade() {
                 let _ = l.hide();
@@ -722,6 +751,7 @@ fn main() -> Result<(), slint::PlatformError> {
     if args.iter().any(|a| a == "--gui") {
         ui.show()?;
         ui.window().set_maximized(true);
+        ocultar_console();
     } else {
         launcher.show()?;
     }

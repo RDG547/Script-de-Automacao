@@ -33,6 +33,10 @@ import versao  # noqa: E402
 import execucao  # noqa: E402
 import script  # noqa: E402
 import interface  # noqa: E402,F401
+if platform.system() == "Windows":
+    # Carregados só na hora do uso pelo script.py: confere que estão instalados
+    import pywinauto  # noqa: E402,F401
+    import elevate  # noqa: E402,F401
 
 verificar("versão definida", bool(versao.VERSAO), versao.VERSAO)
 verificar("Office na lista de instalação", "Microsoft Office" in script.SOFTWARES_INSTALAVEIS)

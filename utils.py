@@ -72,6 +72,7 @@ def pausar_console(mensagem: str = "\nPressione Enter para fechar...") -> None:
     """
     try:
         if sys.stdin is not None and sys.stdin.isatty():
+            mostrar_janela_console()  # A janela pode estar escondida (interface gráfica)
             input(mensagem)
     except Exception:
         pass
@@ -117,6 +118,55 @@ def descartar_teclas_pendentes() -> None:
             termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
     except Exception:
         pass
+
+
+def _janela_console_propria():
+    """
+    Janela do console do Windows, só se ela foi aberta para este programa
+    (e não um CMD em que o usuário digitou o comando, que não deve sumir).
+    """
+    if not IS_WINDOWS:
+        return None
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        janela = kernel32.GetConsoleWindow()
+        if not janela:
+            return None
+        processos = (ctypes.c_uint32 * 16)()
+        total = kernel32.GetConsoleProcessList(processos, 16)
+        # .exe de arquivo único: o "lançador" do PyInstaller + este processo
+        return janela if 0 < total <= (2 if IS_FROZEN else 1) else None
+    except Exception:
+        return None
+
+
+def ocultar_janela_console() -> None:
+    """
+    Esconde a janela preta do terminal quando a interface gráfica abre (ela já
+    tem o console dentro). O console continua existindo: os programas que a
+    interface roda (PowerShell, instaladores) não abrem janelas novas.
+    """
+    janela = _janela_console_propria()
+    if janela:
+        try:
+            import ctypes
+            user32 = ctypes.windll.user32
+            user32.ShowWindow(janela, 6)  # SW_MINIMIZE (Windows Terminal)
+            user32.ShowWindow(janela, 0)  # SW_HIDE (console clássico)
+        except Exception:
+            pass
+
+
+def mostrar_janela_console() -> None:
+    """Traz a janela do terminal de volta (ex.: para mostrar um erro)."""
+    janela = _janela_console_propria()
+    if janela:
+        try:
+            import ctypes
+            ctypes.windll.user32.ShowWindow(janela, 9)  # SW_RESTORE
+        except Exception:
+            pass
 
 
 def restaurar_bibliotecas_do_sistema() -> None:

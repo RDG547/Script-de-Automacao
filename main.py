@@ -1,3 +1,4 @@
+import asyncio
 import ctypes
 import os
 import platform
@@ -5,10 +6,12 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
+import time
 import traceback
 
-from utils import (desativar_edicao_rapida, pausar_console, registrar_erro_em_arquivo,
-                   restaurar_bibliotecas_do_sistema)
+from utils import (desativar_edicao_rapida, mostrar_janela_console, ocultar_janela_console,
+                   pausar_console, registrar_erro_em_arquivo, restaurar_bibliotecas_do_sistema)
 from versao import TITULO_COMPLETO
 
 IS_WINDOWS = platform.system() == "Windows"
@@ -79,6 +82,32 @@ def solicitar_admin():
             os.execvp("sudo", cmd)
 
 
+def _vigiar_janela(escolha) -> None:
+    """
+    Se a janela gráfica não aparecer (antivírus segurando o cliente gráfico,
+    placa de vídeo sem driver...), avisa no terminal e deixa seguir pelo modo
+    Terminal com Enter, em vez de ficar só a tela preta.
+    """
+    inicio = time.monotonic()
+    avisou = False
+    while not escolha["janela_abriu"] and not escolha["fim"]:
+        time.sleep(0.25)
+        if not avisou and time.monotonic() - inicio > 30:
+            avisou = True
+            print("\nA janela gráfica está demorando para abrir.")
+            if IS_WINDOWS:
+                print("Se ela não aparecer, pressione Enter aqui para usar o modo Terminal.")
+        if avisou and IS_WINDOWS and not escolha["janela_abriu"] and not escolha["fim"]:
+            try:
+                import msvcrt
+                if msvcrt.kbhit() and msvcrt.getwch() in ("\r", "\n"):
+                    print("Iniciando no modo Terminal...\n")
+                    programa = [sys.executable] + ([] if IS_FROZEN else [os.path.abspath(__file__)])
+                    os._exit(subprocess.call(programa + ["--terminal"]))
+            except Exception:
+                pass
+
+
 def abrir_modal_selecao() -> str:
     """Abre um modal gráfico para o usuário escolher entre Interface Gráfica ou Terminal."""
     try:
@@ -88,7 +117,7 @@ def abrir_modal_selecao() -> str:
         return "terminal"
 
     Icons = getattr(ft, "Icons", getattr(ft, "icons", None))
-    escolha = {"modo": None, "janela_abriu": False}
+    escolha = {"modo": None, "janela_abriu": False, "fim": False}
 
     def launcher_page(page: ft.Page):
         escolha["janela_abriu"] = True
@@ -111,14 +140,27 @@ def abrir_modal_selecao() -> str:
                     pass
 
         async def escolher_gui(_):
+            if escolha["modo"] == "gui":
+                return  # Clique duplo
             escolha["modo"] = "gui"
-            # Transição direta na mesma janela para a interface principal (sem fechar/reabrir o motor gráfico)
+            # Transição direta na mesma janela para a interface principal (sem fechar/reabrir o motor gráfico).
+            # Enquanto carrega, mostra um aviso em vez de deixar a janela vazia (preta).
             page.controls.clear()
+            page.add(ft.Column(
+                [ft.ProgressRing(width=36, height=36, stroke_width=3, color="#00d2ff"),
+                 ft.Text("Carregando a interface...", size=14, color="#9aa0b4")],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=14,
+            ))
+            page.update()
             if hasattr(page, "window") and page.window is not None:
                 page.window.resizable = True
             try:
-                import interface
+                import importlib
+                # Importa fora do loop da janela: ela continua respondendo
+                interface = await asyncio.to_thread(importlib.import_module, "interface")
+                page.controls.clear()
                 interface.main(page)
+                ocultar_janela_console()  # A interface já tem o console dentro
             except Exception as exc:
                 # Mostra o erro na própria janela em vez de deixar ela em branco
                 caminho = registrar_erro_em_arquivo(exc, "interface gráfica")
@@ -201,6 +243,8 @@ def abrir_modal_selecao() -> str:
 
         page.add(modal)
 
+    print(f"Abrindo a janela do {TITULO_COMPLETO}... (na primeira vez pode levar alguns minutos)")
+    threading.Thread(target=_vigiar_janela, args=(escolha,), daemon=True).start()
     try:
         if hasattr(ft, "run"):
             ft.run(launcher_page)
@@ -217,6 +261,7 @@ def abrir_modal_selecao() -> str:
         print("Iniciando no modo Terminal...\n")
         return "terminal"
     finally:
+        escolha["fim"] = True  # Para o aviso de "janela demorando"
         # O Flet troca o handler do Ctrl+C por um ligado ao loop dele, que já
         # foi fechado aqui. Sem restaurar, Ctrl+C no modo Terminal dá erro.
         try:
@@ -268,6 +313,8 @@ def main():
         # 1. Sempre solicitar execução como Administrador/Root desde o início
         solicitar_admin()
 
+        print(f"Iniciando o {TITULO_COMPLETO}...")
+
         # 2. Abrir modal gráfico de seleção (ou ir direto ao Terminal com --terminal)
         modo = "terminal" if "--terminal" in sys.argv[1:] else abrir_modal_selecao()
 
@@ -285,6 +332,7 @@ def main():
     except Exception as exc:
         # Antes, qualquer erro aqui fechava a janela do .exe na hora, sem
         # mostrar nada. Agora mostra o erro, salva o log e espera o Enter.
+        mostrar_janela_console()
         caminho = registrar_erro_em_arquivo(exc, "main")
         print("\n[ERRO] O AutoTEC Plus encontrou um problema e precisou parar:\n")
         traceback.print_exc()

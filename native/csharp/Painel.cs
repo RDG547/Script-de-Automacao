@@ -97,6 +97,7 @@ internal sealed class Painel : Window
         MinWidth = 900;
         MinHeight = 620;
         WindowState = WindowState.Maximized; // Já abre maximizada (como a versão Python)
+        Opened += (_, _) => Program.OcultarConsole(); // A interface já tem o console dentro
         Background = Tema.B(Tema.Fundo);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 

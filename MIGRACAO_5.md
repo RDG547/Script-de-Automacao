@@ -1,3 +1,9 @@
+# AutoTEC Plus 5.1.3 — abre em Windows recém-formatado
+
+- **DLLs faltando**: as versões Rust e C# (motor embutido) não abriam num Windows sem o "Visual C++ Redistributable" (`VCRUNTIME140.dll`); agora o runtime vai dentro do `.exe`. A versão C++ passa a levar `msvcp140*.dll`/`vcruntime140*.dll` junto do Qt. O build confere as DLLs de todos os `.exe` (`ci/verificar_dlls.py`) e falha se faltar alguma.
+- **Python com "tela preta"**: o `.exe` ficou menor (sem o tkinter, ~900 arquivos a menos para extrair), o pywinauto só carrega quando é usado, o terminal mostra o que está acontecendo e, se a janela gráfica não abrir, avisa e deixa seguir pelo modo Terminal com Enter. Ao escolher a Interface Gráfica aparece "Carregando a interface..." em vez de a janela ficar vazia.
+- **Janela do terminal escondida na interface gráfica** (Python, C#, C++ e Rust): ela já tem o console dentro. Se precisar mostrar um erro, a janela volta.
+
 # AutoTEC Plus 5.1.2 — ícone, Linux como root e console mais limpo
 
 - **Ícone certo em todas as versões**: janela, barra de tarefas, AppImage e logo da barra lateral usam o ícone do `icon.ico` (`recursos/icone.png`).
